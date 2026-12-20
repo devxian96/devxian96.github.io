@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { InputEvent } from 'react';
 import { FILM, FILM_CHAPTERS } from '@/constants/film';
 import type { Film } from '@/utils/film/createFilm';
+import { createSound, VOLUME } from '@/utils/film/sound';
+import type { Sound } from '@/utils/film/sound';
 
 /** unsupported: WebGL이나 three.js를 못 올려서 영화 대신 글을 보여준다. */
 export type FilmStatus = 'loading' | 'playing' | 'paused' | 'unsupported';
@@ -12,9 +14,17 @@ interface Engine {
 	toggle: () => void;
 	replay: () => void;
 	seek: (time: number) => void;
+	mute: () => void;
+	volume: (level: number) => void;
 }
 
-const IDLE: Engine = { toggle: () => undefined, replay: () => undefined, seek: () => undefined };
+const IDLE: Engine = {
+	toggle: () => undefined,
+	replay: () => undefined,
+	seek: () => undefined,
+	mute: () => undefined,
+	volume: () => undefined,
+};
 /** 평균 프레임이 이보다 길면(초) 해상도를 낮춘다. 25fps. 화면이 원래 30fps인 기기는 느린 것으로 보지 않는다. */
 const SLOW = 0.04;
 /** 글꼴을 기다리는 한도(ms). 응답이 끝내 오지 않아도 영화는 시작한다. */
@@ -38,6 +48,9 @@ export const useFilm = () => {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const engine = useRef<Engine>(IDLE);
 	const [status, setStatus] = useState<FilmStatus>('loading');
+	const [isLoud, setIsLoud] = useState(false);
+	const [volume, setVolume] = useState(VOLUME);
+	const [isFetching, setIsFetching] = useState(false);
 
 	useEffect(() => {
 		const canvas = canvasRef.current;
@@ -57,6 +70,9 @@ export const useFilm = () => {
 		const asked = Number(new URLSearchParams(location.search).get('t'));
 		const parked = Number.isFinite(asked) && asked > 0;
 		let film: Film | undefined;
+		let sound: Sound | undefined;
+		let loud = false;
+		let level = VOLUME;
 		let time = parked ? Math.min(asked, FILM.duration) : 0;
 		let current: FilmStatus = 'loading';
 		let held = false;
@@ -102,7 +118,11 @@ export const useFilm = () => {
 			frame = requestAnimationFrame(tick);
 			last = now;
 
-			if (current !== 'playing' || held) {
+			const running = current === 'playing' && !held;
+
+			sound?.follow(time, running && loud);
+
+			if (!running) {
 				return;
 			}
 
@@ -168,6 +188,56 @@ export const useFilm = () => {
 
 				paint();
 			},
+			volume: (next) => {
+				level = next;
+				setVolume(next);
+				sound?.volume(next);
+			},
+			mute: () => {
+				const hear = (next: boolean) => {
+					loud = next;
+					setIsLoud(next);
+				};
+				// 음량을 0까지 내린 뒤에 누르면 끄지 않고 처음 음량으로 되살린다.
+				const silent = loud && level === 0;
+
+				hear(!loud || silent);
+
+				if (silent) {
+					const dial = root.querySelector<HTMLInputElement>('.film-volume');
+
+					// 막대는 React가 값을 쥐지 않는다(탐색 바와 같다). 되살린 값을 직접 쓴다.
+					if (dial) {
+						dial.value = String(VOLUME);
+					}
+
+					engine.current.volume(VOLUME);
+				}
+
+				if (!sound) {
+					const fresh = createSound(level);
+
+					sound = fresh;
+					setIsFetching(true);
+					// 못 받으면 버튼을 되돌린다. 다시 누르면 새로 받는다.
+					fresh
+						.load()
+						.catch(() => {
+							if (!gone) {
+								fresh.dispose();
+								sound = undefined;
+								hear(false);
+							}
+						})
+						.finally(() => {
+							if (!gone) {
+								setIsFetching(false);
+							}
+						});
+				}
+
+				sound.resume();
+			},
 		};
 
 		const resize = () => {
@@ -207,6 +277,9 @@ export const useFilm = () => {
 
 		const tap = () => engine.current.toggle();
 
+		// 탭을 떠나면 프레임이 멎어 tick이 소리를 멈추지 못한다.
+		const leave = () => sound?.follow(time, false);
+
 		// 멈춰 있는 동안 GPU가 화면을 잃었다 돌아오면 다시 그릴 사람이 없다. three.js가 먼저 복구하도록 한 프레임 미룬다.
 		const revive = () => requestAnimationFrame(paint);
 
@@ -214,6 +287,7 @@ export const useFilm = () => {
 		frame = requestAnimationFrame(tick);
 		addEventListener('resize', resize);
 		addEventListener('keydown', press);
+		document.addEventListener('visibilitychange', leave);
 		canvas.addEventListener('click', tap);
 		canvas.addEventListener('webglcontextrestored', revive);
 		['pointerover', 'pointerout', 'focusin', 'focusout'].forEach((type) => root.addEventListener(type, hold));
@@ -224,12 +298,14 @@ export const useFilm = () => {
 			cancelAnimationFrame(frame);
 			removeEventListener('resize', resize);
 			removeEventListener('keydown', press);
+			document.removeEventListener('visibilitychange', leave);
 			canvas.removeEventListener('click', tap);
 			canvas.removeEventListener('webglcontextrestored', revive);
 			['pointerover', 'pointerout', 'focusin', 'focusout'].forEach((type) =>
 				root.removeEventListener(type, hold),
 			);
 			film?.dispose();
+			sound?.dispose();
 			// 뒤늦게 도착한 그림이 paint를 불러도 치운 장면을 다시 그리지 않게 한다.
 			film = undefined;
 		};
@@ -238,8 +314,13 @@ export const useFilm = () => {
 	return {
 		canvasRef,
 		status,
+		isLoud,
+		isFetching,
+		volume,
+		onMute: () => engine.current.mute(),
+		onVolume: (event: InputEvent<HTMLInputElement>) => engine.current.volume(Number(event.currentTarget.value)),
 		onToggle: () => engine.current.toggle(),
 		onReplay: () => engine.current.replay(),
-		onSeek: (event: FormEvent<HTMLInputElement>) => engine.current.seek(Number(event.currentTarget.value)),
+		onSeek: (event: InputEvent<HTMLInputElement>) => engine.current.seek(Number(event.currentTarget.value)),
 	};
 };

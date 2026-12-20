@@ -11,6 +11,7 @@ bun run lint          # ESLint
 bun run eslint:fix    # ESLint --fix (Tailwind class order 등 자동 정리)
 bun run type-check    # tsc --noEmit
 bun run prettier      # Prettier --write .
+bun run score         # 홈 영화의 소리를 다시 굽는다(ffmpeg 필요)
 ```
 
 ### Bun

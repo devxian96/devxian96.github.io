@@ -21,6 +21,7 @@
 		"lint": "eslint .",
 		"eslint:fix": "eslint . --ext .js,.jsx,.ts,.tsx --fix",
 		"prettier": "prettier --write .",
+		"score": "bun scripts/film-score.ts",
 		"type-check": "tsc --noEmit",
 		"type-check:watch": "tsc --noEmit --watch",
 		"preinstall": "case \"$npm_config_user_agent\" in bun/*) ;; *) echo \"이 저장소는 bun 전용입니다. bun install을 쓰세요.\" >&2; exit 1 ;; esac",

@@ -457,7 +457,7 @@
 	bottom: 0.5rem;
 	left: var(--film-gutter);
 	display: grid;
-	grid-template-columns: auto auto auto 1fr;
+	grid-template-columns: auto auto auto 1fr auto;
 	align-items: center;
 	gap: 0 1rem;
 }
@@ -470,13 +470,56 @@
 	color: var(--film-soft);
 }
 
-.film[data-film] .film-range {
+.film[data-film] :is(.film-range, .film-volume) {
 	display: block;
 	width: 100%;
 	height: 2.75rem;
 	margin: 0;
 	accent-color: var(--film-accent);
 	cursor: pointer;
+}
+
+.film-audio {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-left: 0.5rem;
+}
+
+/* 음량 막대는 탐색 바와 한 줄로 읽히지 않게 색을 빼고 띄운다. 액센트는 영화 위치에만 쓴다. */
+.film[data-film] .film-volume {
+	width: 5.5rem;
+	accent-color: var(--film-soft);
+}
+
+/* 폰 세로 화면은 탐색 바에 폭을 남긴다. 음량은 기기 버튼으로 맞춘다. */
+@media (max-width: 40rem) {
+	.film[data-film] .film-volume {
+		display: none;
+	}
+}
+
+/* 글자를 붙여 소리가 있다는 것을 알린다. */
+.film-sound {
+	gap: 0.5rem;
+	width: auto;
+	padding: 0 1rem 0 0.875rem;
+}
+
+.film-hint {
+	font-size: 0.8125rem;
+	font-weight: 700;
+}
+
+/* 소리 파일(2MB)을 받는 동안 아이콘이 깜박인다. */
+.film-sound[aria-busy='true'] svg {
+	animation: film-fetch 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes film-fetch {
+	to {
+		opacity: 0.3;
+	}
 }
 
 /* 세로 화면. 자막은 그림 아래쪽에 놓인다. */
@@ -502,7 +545,7 @@
 	}
 
 	.film[data-film] .film-bar {
-		grid-template-columns: auto auto 1fr;
+		grid-template-columns: auto auto 1fr auto;
 	}
 
 	.film[data-film] .film-range {
@@ -571,5 +614,10 @@
 @media (prefers-reduced-motion: reduce) {
 	.film[data-film] .film-cue {
 		transition: none;
+	}
+
+	.film-sound[aria-busy='true'] svg {
+		animation: none;
+		opacity: 0.5;
 	}
 }
