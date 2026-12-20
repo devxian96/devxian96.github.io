@@ -47,7 +47,8 @@ export const createSound = (initial: number) => {
 		source.loopStart = FILM.duration;
 		source.loopEnd = LOOP_END;
 		gain.gain.setValueAtTime(0, context.currentTime);
-		gain.gain.linearRampToValueAtTime(level, context.currentTime + FADE);
+		// 직선 경사는 끝 시각이 앞에 있어 곧바로 멈추면 지워지고 0으로 튄다. 탐색 바를 끌 때 지직거린다.
+		gain.gain.setTargetAtTime(level, context.currentTime, FADE / 3);
 		source.connect(gain).connect(context.destination);
 		source.start(0, spotAt(time));
 		voice = { source, gain, offset: time - context.currentTime };

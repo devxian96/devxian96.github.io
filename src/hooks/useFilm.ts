@@ -168,6 +168,9 @@ export const useFilm = () => {
 
 		engine.current = {
 			toggle: () => {
+				// 전화나 앱 전환으로 브라우저가 소리를 멈췄을 수 있다. 사용자가 누른 지금 되살린다.
+				sound?.resume();
+
 				if (current === 'playing') {
 					set('paused');
 				} else if (current === 'paused') {
@@ -177,6 +180,8 @@ export const useFilm = () => {
 				paint();
 			},
 			replay: () => {
+				sound?.resume();
+
 				if (film) {
 					time = 0;
 					set('playing');

@@ -608,6 +608,8 @@ const mixed = ([0, 1] as const).map((side) => {
 const from = Math.round(FILM.duration * RATE);
 const lap = Math.round(SPAN * RATE);
 let seam = 0;
+// tanh를 거친 값은 0.86을 넘지 못한다. 한도 근처(0.83, 눌리기 전 약 1.8)에 닿은 비율로 과하게 눌렀는지 본다.
+let pressed = 0;
 let peak = 0;
 
 mixed.forEach((side) => {
@@ -617,11 +619,12 @@ mixed.forEach((side) => {
 
 	side.forEach((value) => {
 		peak = Math.max(peak, Math.abs(value));
+		pressed += Math.abs(value) > 0.83 ? 1 : 0;
 	});
 });
 
-if (seam > 0.01 || peak > 0.95) {
-	throw new Error(`소리가 조건에 맞지 않는다. 이음매 차이 ${seam.toFixed(4)}, 최대 ${peak.toFixed(3)}`);
+if (seam > 0.01 || pressed > LENGTH * 0.001) {
+	throw new Error(`소리가 조건에 맞지 않는다. 이음매 차이 ${seam.toFixed(4)}, 눌린 표본 ${pressed}`);
 }
 
 const wave = Buffer.alloc(44 + LENGTH * 4);
@@ -648,11 +651,17 @@ const draft = 'public/audio/film.wav';
 
 mkdirSync('public/audio', { recursive: true });
 writeFileSync(draft, wave);
-execFileSync('ffmpeg', [
-	...['-y', '-loglevel', 'error', '-i', draft],
-	...['-c:a', 'libmp3lame', '-b:a', '128k', 'public/audio/film.mp3'],
-]);
-rmSync(draft);
+
+// 변환이 실패해도 25MB짜리 WAV가 public/에 남아 배포되지 않게 지운다.
+try {
+	execFileSync('ffmpeg', [
+		...['-y', '-loglevel', 'error', '-i', draft],
+		...['-c:a', 'libmp3lame', '-b:a', '128k', 'public/audio/film.mp3'],
+	]);
+} finally {
+	rmSync(draft);
+}
+
 process.stdout.write(
-	`public/audio/film.mp3 ${(LENGTH / RATE).toFixed(1)}초, 이음매 차이 ${seam.toFixed(5)}, 최대 ${peak.toFixed(3)}\n`,
+	`public/audio/film.mp3 ${(LENGTH / RATE).toFixed(1)}초, 이음매 차이 ${seam.toFixed(5)}, 최대 ${peak.toFixed(3)}, 눌린 표본 ${pressed}\n`,
 );
