@@ -4,7 +4,7 @@ import { PROFILE } from '@/constants/profile';
 
 /**
  * 영화 내내 위에 떠 있는 사이트 링크. 영화를 끝까지 보지 않는 방문자도
- * 다른 페이지와 메일 주소를 여기서 찾는다. 결말 장면까지 기다리게 하지 않는다.
+ * 다른 페이지를 여기서 찾는다. 결말 장면까지 기다리게 하지 않는다.
  */
 export const FilmNav = () => {
 	return (
@@ -15,9 +15,6 @@ export const FilmNav = () => {
 					{item.label}
 				</Link>
 			))}
-			<a href={`mailto:${PROFILE.email}`} className="film-link">
-				메일
-			</a>
 		</nav>
 	);
 };

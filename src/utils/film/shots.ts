@@ -135,6 +135,8 @@ interface View {
 	wait?: number;
 	/** 큰 그림 위에 얹는 작은 칸의 자리. */
 	inset?: Frame;
+	/** 작은 칸이 열리는 시각. 적으면 쪽이 바뀌어도 닫지 않고 그대로 이어 간다. */
+	since?: number;
 }
 
 interface Page {
@@ -157,8 +159,17 @@ const CORNER: Frame = { left: 0.73, low: 0.56, right: 0.965, high: 0.94 };
 /** 세로 화면의 작은 칸. 폭이 좁아 가로로 넓게 잡는다. */
 const CORNER_TALL: Frame = { left: 0.54, low: 0.76, right: 0.95, high: 0.97 };
 
-/** 덤이 솟을 때 구석에 남는 작은 칸. 치는 손이 있어야 왜 솟는지 읽힌다. */
-const TYPING: View = { look: 'room', from: FACE, lens: 36, inset: CORNER, wait: 0.15 };
+/**
+ * 덤이 솟을 때 구석에 남는 작은 칸. 치는 손이 있어야 왜 솟는지 읽힌다.
+ * 덤이 되풀이되는 내내 열려 있다. 쪽마다 여닫으면 사람이 사라졌다 나타나는 것처럼 보인다.
+ */
+const TYPING: View = {
+	look: 'room',
+	from: [0.46, 1.08, -0.86, -0.04, 1.05, -0.34],
+	lens: 60,
+	inset: CORNER,
+	since: FILM.extraAt + 0.15,
+};
 
 /** 엔터를 치기 직전의 방. 도구마다 다른 칸으로 짧게 끊는다. */
 const PRELUDES: readonly Omit<Page, 'at'>[] = [
@@ -526,8 +537,9 @@ const PAGES: readonly Page[] = [
 		views: [
 			{
 				look: 'city',
-				from: [3, -22, -124, 0, -13, -152],
-				to: [1, -21, -127, 0, -13, -152],
+				// 고양이 귀가 구석 칸에 가리지 않게 오른쪽을 본다.
+				from: [3, -22, -124, 3.5, -13, -152],
+				to: [1, -21, -127, 3.5, -13, -152],
 				lens: 48,
 				roll: 0.05,
 			},
@@ -595,7 +607,11 @@ export const shotAt = (clock: number, aspect: number): Shot => {
 	const alone = rows.length === 1;
 
 	const place = (view: View): Frame => {
-		const open = smooth(ramp(time, page.at + (view.wait ?? 0), 0.2));
+		// 이어지는 칸은 접지 않은 시각으로 연다. 접은 시각이면 덤이 한 바퀴 돌 때마다 다시 열린다.
+		const open =
+			view.since === undefined
+				? smooth(ramp(time, page.at + (view.wait ?? 0), 0.2))
+				: smooth(ramp(clock, view.since, 0.2));
 
 		if (view.inset) {
 			const corner = wide ? view.inset : CORNER_TALL;

@@ -145,7 +145,7 @@ const buildWheel = (): Extra => {
 			root.add(leg);
 		});
 	});
-	noise.position.set(-7.5, 4.5, 8);
+	noise.position.set(-7.5, 10, 8);
 	root.add(wheel, new Mesh(new BoxGeometry(14, 0.8, 6).translate(0, 0.4, 0), blue), noise);
 
 	const pose = (phase: number) => {
