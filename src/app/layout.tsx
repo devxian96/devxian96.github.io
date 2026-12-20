@@ -41,7 +41,7 @@ try {
 
 const RootLayout = ({ children }: PropsWithChildren) => {
 	return (
-		<html lang="ko" suppressHydrationWarning>
+		<html lang="ko" data-scroll-behavior="smooth" suppressHydrationWarning>
 			<head>
 				<link rel="icon" href="/favicon.ico" sizes="128x128" />
 
@@ -67,7 +67,7 @@ const RootLayout = ({ children }: PropsWithChildren) => {
 			</head>
 			{/* 세로 flex + main의 flex-1 조합이라야 내용이 짧은 페이지에서도 푸터가 화면 아래에 붙는다.
 			    min-h-dvh만 주면 body 높이만 늘고 푸터는 콘텐츠 바로 뒤에 떠 있게 된다.
-			    헤더·푸터는 (sub)·(blog) 레이아웃이 감싼다. 홈은 분할 무대라 자기 chrome을 쓴다. */}
+			    헤더·푸터는 (sub)·(blog) 레이아웃이 감싼다. 홈은 전체 화면 영화라 자기 내비게이션을 쓴다. */}
 			<body className="flex min-h-dvh flex-col antialiased">{children}</body>
 		</html>
 	);

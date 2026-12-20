@@ -1,0 +1,575 @@
+/* ============================================================================
+   홈 · 3D 단편 영화 "없으면 만든다"
+   ----------------------------------------------------------------------------
+   기본 배치는 위에서 아래로 읽는 글이다. `.film[data-film]`이 붙으면 같은 요소가
+   무대(canvas) 위 자막과 조작부로 다시 놓인다. 영화 쪽 규칙은 전부 그 선택자 아래에 둔다.
+
+   영화는 늘 어두운 극장이다. 위아래 검은 띠에 내비와 조작부를, 그림 왼쪽 아래에 자막을 둔다.
+   자막은 만화의 글 상자다. 종이색 상자에 먹 글자, 큰 글자는 먹 테두리를 둘러서 어떤 그림
+   위에서도 대비가 유지된다.
+   ========================================================================== */
+
+.film {
+	--film-plate: #ffffff;
+	--film-ink: #0e1622;
+	--film-soft: #48586c;
+	--film-accent: #0074b0;
+	--film-line: rgba(14, 22, 34, 0.16);
+	--film-gutter: clamp(1.25rem, 4.5vw, 4.5rem);
+	--film-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+	display: flex;
+	flex-direction: column;
+	gap: 2.5rem;
+	width: 100%;
+	max-width: 46rem;
+	margin-inline: auto;
+	padding: 2rem var(--film-gutter) 5rem;
+	color: var(--film-ink);
+	background: var(--film-plate);
+}
+
+.film[data-film] {
+	--film-plate: #04060b;
+	--film-ink: #e9f1f8;
+	--film-soft: #b9c6d4;
+	--film-accent: #33bcff;
+	--film-line: rgba(233, 241, 248, 0.2);
+	--film-paper: #f4ead6;
+	--film-night: #0b0820;
+}
+
+/* ------------------------------------------------------------- 활자 -- */
+.film-word {
+	margin: 0;
+	font-family: var(--font-display);
+	font-weight: 700;
+	font-size: clamp(2.5rem, 6vw, 5.5rem);
+	line-height: 1.04;
+	letter-spacing: -0.03em;
+	text-wrap: balance;
+}
+
+.film-heading {
+	margin: 0 0 1.5rem;
+	font-family: var(--font-display);
+	font-size: 1.5rem;
+}
+
+.film-name {
+	margin: 0;
+	font-family: var(--font-display);
+	font-weight: 700;
+	font-size: clamp(1.5rem, 3vw, 2.5rem);
+	line-height: 1.12;
+	letter-spacing: -0.02em;
+}
+
+.film-void,
+.film-lede {
+	margin: 0;
+	max-width: 34ch;
+	font-size: 1.125rem;
+	line-height: 1.5;
+	color: var(--film-soft);
+}
+
+.film-mono {
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+	color: var(--film-soft);
+	text-wrap: balance;
+}
+
+/* 소속과 이름이 단어 중간에서 끊기지 않게 덩어리로 넘긴다. */
+.film-bit {
+	display: inline-block;
+	margin-right: 1em;
+}
+
+.film-link {
+	color: var(--film-ink);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.24em;
+	text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+	transition: text-decoration-color 160ms var(--film-ease);
+}
+
+.film-link:hover {
+	color: var(--film-accent);
+	text-decoration-color: currentColor;
+}
+
+/* 액센트는 여기 한 번. 지금 만드는 것. 점과 글자를 함께 써서 색만으로 구분하지 않는다. */
+.film-now {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+	font-size: 0.875rem;
+	font-weight: 700;
+	color: var(--film-accent);
+}
+
+.film-now::before {
+	content: '';
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+/* ------------------------------------------------------------- 글(기본) -- */
+.film-nav {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 1.25rem;
+	font-size: 0.875rem;
+	font-weight: 700;
+}
+
+.film-nav .film-link {
+	display: inline-flex;
+	align-items: center;
+	min-width: 2.75rem;
+	min-height: 2.75rem;
+	justify-content: center;
+	text-decoration-color: transparent;
+}
+
+.film-mark {
+	margin-right: auto;
+	font-family: var(--font-display);
+}
+
+.film-script {
+	display: flex;
+	flex-direction: column;
+	gap: 4.5rem;
+}
+
+.film-cut {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+
+.film-stack,
+.film-timings {
+	display: flex;
+	flex-direction: column;
+	gap: 2rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.film-pair,
+.film-made,
+.film-close {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.film-pair + .film-pair {
+	padding-top: 2rem;
+	border-top: 1px solid var(--film-line);
+}
+
+.film-shot {
+	width: 100%;
+	height: auto;
+	margin-top: 0.5rem;
+	border: 1px solid var(--film-line);
+	border-radius: 0.5rem;
+}
+
+.film-timing {
+	display: grid;
+	grid-template-columns: 7.5rem 1fr;
+	align-items: baseline;
+	gap: 1rem;
+}
+
+.film-count {
+	font-family: var(--font-display);
+	font-size: clamp(2rem, 4.4vw, 3.4rem);
+	line-height: 1;
+	letter-spacing: -0.03em;
+	font-variant-numeric: tabular-nums;
+}
+
+.film-unit {
+	margin-left: 0.15em;
+	font-size: 0.45em;
+	letter-spacing: 0;
+}
+
+.film-what {
+	color: var(--film-soft);
+}
+
+.film-cta {
+	align-self: flex-start;
+	display: inline-flex;
+	align-items: center;
+	min-height: 3.25rem;
+	margin-block: 0.75rem;
+	padding-inline: 1.5rem;
+	border-radius: 999px;
+	font-weight: 700;
+	color: var(--film-plate);
+	background: var(--film-ink);
+	transition: background-color 160ms var(--film-ease);
+}
+
+.film-cta:hover {
+	background: var(--film-accent);
+}
+
+.film-foot {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.25rem;
+	font-size: 0.875rem;
+}
+
+.film-foot .film-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.75rem;
+}
+
+/* ------------------------------------------------------------- 조작부 -- */
+/* 글로만 보여줄 때(JS가 없거나 WebGL이 안 뜰 때)는 무대와 조작부가 없다. */
+.film-canvas,
+.film-bar {
+	display: none;
+}
+
+.film-toggle {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	border: 1px solid var(--film-line);
+	border-radius: 999px;
+	color: var(--film-ink);
+	cursor: pointer;
+	transition: border-color 160ms var(--film-ease);
+}
+
+.film-toggle:hover:not(:disabled) {
+	border-color: var(--film-ink);
+}
+
+.film-toggle:disabled {
+	opacity: 0.4;
+	cursor: progress;
+}
+
+/* ============================================================== 영화 == */
+.film[data-film] {
+	--film-top: 3.75rem;
+	--film-bottom: 3.75rem;
+
+	position: fixed;
+	inset: 0;
+	display: block;
+	max-width: none;
+	padding: 0;
+	overflow: hidden;
+}
+
+.film[data-film] .film-canvas {
+	position: absolute;
+	inset: var(--film-top) 0 var(--film-bottom);
+	display: block;
+	width: 100%;
+	height: calc(100% - var(--film-top) - var(--film-bottom));
+	cursor: pointer;
+}
+
+/* 준비가 길어질 때만 알린다. 0.6초 안에 시작하면 보이지 않는다. */
+.film[data-mode='loading']::after {
+	content: '불러오는 중';
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	font-size: 0.875rem;
+	color: var(--film-soft);
+	opacity: 0;
+	pointer-events: none;
+	animation: film-wait 0s 600ms forwards;
+}
+
+@keyframes film-wait {
+	to {
+		opacity: 1;
+	}
+}
+
+/* 도구 링크는 3초쯤만 떠 있다. 놓치지 않게 누를 자리를 키운다. */
+.film[data-film] .film-made .film-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.75rem;
+}
+
+/* 만화의 글 상자. 사연은 종이색, 기록은 먹색, 이름과 큰 글자는 테두리 글씨다. */
+.film[data-film] .film-void,
+.film[data-film] .film-lede,
+.film[data-film] .film-what {
+	width: fit-content;
+	padding: 0.5rem 0.875rem;
+	border: 2px solid var(--film-night);
+	font-weight: 700;
+	color: var(--film-night);
+	background: var(--film-paper);
+	box-shadow: 0.3rem 0.3rem 0 var(--film-night);
+}
+
+.film[data-film] .film-script .film-mono,
+.film[data-film] .film-foot,
+.film[data-film] .film-now {
+	width: fit-content;
+	padding: 0.2rem 0.625rem;
+	color: var(--film-paper);
+	background: var(--film-night);
+}
+
+.film[data-film] .film-now {
+	color: var(--film-accent);
+}
+
+.film[data-film] .film-word,
+.film[data-film] .film-name,
+.film[data-film] .film-count {
+	color: #ffffff;
+	-webkit-text-stroke: 0.2em var(--film-night);
+	paint-order: stroke fill;
+}
+
+.film[data-film] .film-name {
+	color: #ffe14d;
+}
+
+.film[data-film] .film-cta {
+	border: 2px solid var(--film-night);
+	border-radius: 0;
+	color: var(--film-night);
+	background: #ffe14d;
+	box-shadow: 0.3rem 0.3rem 0 var(--film-night);
+}
+
+.film[data-film] .film-cta:hover {
+	background: #ffffff;
+}
+
+.film[data-film] .film-nav,
+.film[data-film] .film-script,
+.film[data-film] .film-bar {
+	position: absolute;
+	z-index: 1;
+}
+
+.film[data-film] .film-nav {
+	top: 0;
+	right: var(--film-gutter);
+	left: var(--film-gutter);
+	min-height: var(--film-top);
+}
+
+.film[data-film] .film-script {
+	top: calc(var(--film-top) + 2rem);
+	bottom: calc(var(--film-bottom) + 2.5rem);
+	left: var(--film-gutter);
+	display: grid;
+	width: min(36vw, 34rem);
+	align-content: end;
+	pointer-events: none;
+}
+
+/* 모든 컷과 그 안의 항목이 같은 자리에 겹친다. 켜진 것만 보이고 눌린다.
+   꺼진 것은 투명하게만 둔다. visibility로 숨기면 스크린리더와 Tab이 나머지 글과 링크에 닿지 못한다. */
+.film[data-film] .film-cut,
+.film[data-film] .film-pair,
+.film[data-film] .film-stack > * {
+	grid-area: 1 / 1;
+	align-self: end;
+}
+
+.film[data-film] .film-stack {
+	display: grid;
+}
+
+.film[data-film] .film-pair + .film-pair {
+	padding-top: 0;
+	border-top: 0;
+}
+
+.film[data-film] .film-cue {
+	opacity: 0;
+	transform: translateY(0.5rem) rotate(-1.5deg) scale(0.94);
+	transition:
+		opacity 120ms linear,
+		transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.film[data-film] .film-cue[data-on] {
+	opacity: 1;
+	transform: none;
+	pointer-events: auto;
+}
+
+.film[data-film] span.film-cue {
+	display: inline-block;
+}
+
+.film[data-film] .film-heading {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.film[data-film] .film-shot {
+	display: none;
+}
+
+.film[data-film] .film-timings {
+	gap: 1.1rem;
+}
+
+.film[data-film] .film-bar {
+	right: var(--film-gutter);
+	bottom: 0.5rem;
+	left: var(--film-gutter);
+	display: grid;
+	grid-template-columns: auto auto auto 1fr;
+	align-items: center;
+	gap: 0 1rem;
+}
+
+.film[data-film] .film-time {
+	display: block;
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--film-soft);
+}
+
+.film[data-film] .film-range {
+	display: block;
+	width: 100%;
+	height: 2.75rem;
+	margin: 0;
+	accent-color: var(--film-accent);
+	cursor: pointer;
+}
+
+/* 세로 화면. 자막은 그림 아래쪽에 놓인다. */
+@media (orientation: portrait) {
+	.film[data-film] .film-mark {
+		display: none;
+	}
+
+	.film[data-film] .film-nav {
+		justify-content: space-between;
+		gap: 0.25rem 0.5rem;
+	}
+
+	.film[data-film] .film-script {
+		right: var(--film-gutter);
+		bottom: calc(var(--film-bottom) + 1.25rem);
+		width: auto;
+	}
+
+	/* 폭이 모자라 시각 표시는 뺀다. 위치는 탐색 바로 보인다. */
+	.film[data-film] .film-time {
+		display: none;
+	}
+
+	.film[data-film] .film-bar {
+		grid-template-columns: auto auto 1fr;
+	}
+
+	.film[data-film] .film-range {
+		grid-column: 3;
+	}
+}
+
+/* 가로로 든 폰처럼 낮은 화면. 글자를 줄여 자막이 잘리지 않게 한다. */
+@media (orientation: landscape) and (max-height: 30rem) {
+	.film[data-film] {
+		--film-top: 2.75rem;
+		--film-bottom: 3.25rem;
+	}
+
+	.film[data-film] .film-bar {
+		bottom: 0.25rem;
+	}
+
+	.film[data-film] .film-script {
+		top: calc(var(--film-top) + 0.25rem);
+		bottom: calc(var(--film-bottom) + 0.5rem);
+		width: 50vw;
+	}
+
+	.film[data-film] .film-word {
+		font-size: 1.75rem;
+	}
+
+	.film[data-film] .film-count {
+		font-size: 1.5rem;
+	}
+
+	.film[data-film] :is(.film-void, .film-lede, .film-what) {
+		max-width: none;
+		padding: 0.25rem 0.5rem;
+		font-size: 0.8125rem;
+	}
+
+	.film[data-film] .film-name {
+		font-size: 1.25rem;
+	}
+
+	.film[data-film] :is(.film-cut, .film-pair, .film-made, .film-close) {
+		gap: 0.25rem;
+	}
+
+	.film[data-film] .film-timing {
+		grid-template-columns: 4.5rem 1fr;
+		gap: 0.5rem;
+	}
+
+	.film[data-film] .film-close > .film-mono {
+		display: none;
+	}
+
+	.film[data-film] .film-timings {
+		gap: 0.5rem;
+	}
+
+	.film[data-film] .film-cta {
+		min-height: 2.75rem;
+		margin-block: 0.25rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.film[data-film] .film-cue {
+		transition: none;
+	}
+}

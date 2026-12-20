@@ -1,30 +1,20 @@
-import { ScrollCraftMount } from '@/app/(main)/components/organisms/ScrollCraftMount';
-import { SplitClose } from '@/app/(main)/components/organisms/SplitClose';
-import { SplitDivider } from '@/app/(main)/components/organisms/SplitDivider';
-import { SplitHero } from '@/app/(main)/components/organisms/SplitHero';
-import { SplitLedger } from '@/app/(main)/components/organisms/SplitLedger';
-import { SplitScreens } from '@/app/(main)/components/organisms/SplitScreens';
-import { SplitTimings } from '@/app/(main)/components/organisms/SplitTimings';
-import '@/app/(main)/home.css';
+import { FilmNav } from '@/app/(main)/components/organisms/FilmNav';
+import { FilmPlayer } from '@/app/(main)/components/organisms/FilmPlayer';
+import { FilmScript } from '@/app/(main)/components/organisms/FilmScript';
+import { FilmStage } from '@/app/(main)/components/organisms/FilmStage';
+import '@/app/(main)/film.css';
 
 /**
- * 홈은 "없으면 | 만든다"로 반 갈린 무대다(scroll-craft split stage).
- * 다섯 막이 순서대로 고정(pin)되고, 가운데 선은 고정 chrome이라 막 밖에 둔다.
- * 마지막 막이 페이지의 마지막 요소여야 한다. 그 뒤에 푸터를 두면 결말이 흐려진다.
+ * 홈은 "없으면 만든다"를 보여 주는 만화풍 3D 단편 영화다(three.js, 2분 7초).
+ * 서버가 내보내는 것은 글 한 편(FilmScript)이고, 영화는 그 글을 자막으로 삼아 위에 얹힌다.
+ * 그래서 JS가 없거나 WebGL이 안 떠도 내용은 같다.
  */
 export const HomeTemplate = () => {
 	return (
-		<main className="home">
-			<noscript>
-				<style>{'[data-sc-cue]{opacity:1}'}</style>
-			</noscript>
-			<ScrollCraftMount />
-			<SplitDivider />
-			<SplitHero />
-			<SplitLedger />
-			<SplitScreens />
-			<SplitTimings />
-			<SplitClose />
-		</main>
+		<FilmStage>
+			<FilmNav />
+			<FilmPlayer />
+			<FilmScript />
+		</FilmStage>
 	);
 };
