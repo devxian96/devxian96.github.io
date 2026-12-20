@@ -1,0 +1,32 @@
+{
+	"mcpServers": {
+		"serena": {
+			"type": "stdio",
+			"command": "uvx",
+			"args": [
+				"--from",
+				"git+https://github.com/oraios/serena",
+				"serena",
+				"start-mcp-server",
+				"--mode",
+				"one-shot",
+				"--mode",
+				"editing",
+				"--context",
+				"claude-code"
+			],
+			"env": {},
+			"alwaysLoad": true
+		},
+		"shadcn": {
+			"command": "bunx",
+			"args": ["shadcn@latest", "mcp"]
+		},
+		"codemap-search": {
+			"type": "stdio",
+			"command": "codemap-search",
+			"args": ["mcp"],
+			"alwaysLoad": true
+		}
+	}
+}
