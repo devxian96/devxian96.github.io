@@ -5,17 +5,55 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Build & Development Commands
 
 ```bash
-pnpm dev              # Dev server on port 3000
-pnpm build            # Static export → out/
-pnpm lint             # ESLint
-pnpm eslint:fix       # ESLint --fix (Tailwind class order 등 자동 정리)
-pnpm type-check       # tsc --noEmit
-pnpm prettier         # Prettier --write .
+bun run dev           # Dev server on port 3000
+bun run build         # Static export → out/
+bun run lint          # ESLint
+bun run eslint:fix    # ESLint --fix (Tailwind class order 등 자동 정리)
+bun run type-check    # tsc --noEmit
+bun run prettier      # Prettier --write .
 ```
 
-Package manager is **pnpm** (enforced — npm/yarn will fail). Node >= 22.14.0.
+### Bun
+
+패키지 매니저, 스크립트 실행기, 런타임이 모두 **Bun**이다(>= 1.4.4). npm, yarn, pnpm, npx, node는 쓰지 않는다.
+
+| 하려는 일                       | 명령                                            |
+| ------------------------------- | ----------------------------------------------- |
+| 설치 / lockfile 그대로 설치(CI) | `bun install` / `bun ci`                        |
+| 패키지 추가, 제거               | `bun add <이름>`, `bun add -d`, `bun remove`    |
+| 설치하지 않은 CLI 한 번 실행    | `bunx <이름>`                                   |
+| 일회성 스크립트                 | `bun <파일.ts>`. 빌드나 ts-node가 필요 없다     |
+| 테스트를 새로 쓸 때             | `bun:test`와 `bun test`. Jest, Vitest는 안 쓴다 |
+| 왜 설치됐는지 찾기              | `bun why <이름>`                                |
+
+- **스크립트는 `bun run`으로 부른다.** `bun build`와 `bun test`는 `package.json`의 스크립트가 아니라 Bun 내장 명령이다.
+- **런타임:** `bunfig.toml`의 `[run] bun = true`가 next, eslint, tsc까지 Bun으로 실행한다.
+- **사이트 코드:** `src/`는 브라우저와 Next.js가 쓰므로 `Bun.*` API를 넣지 않는다.
+- **설치 스크립트:** Bun은 의존성의 postinstall을 막는다. 꼭 필요할 때만 `bun pm trust <이름>`으로 허용한다.
 
 Pre-commit hooks run automatically via Husky + lint-staged (Prettier → ESLint → tsc on staged files). Commit messages must follow Conventional Commits (commitlint).
+
+## MCP 도구
+
+`.mcp.json`에 세 서버가 있다. 이 폴더에서 세션을 시작해야 올라온다. 셸 검색보다 먼저 쓴다.
+
+| 하려는 일                                     | 쓸 도구                                                          |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| 어디 있는지 모르는 동작이나 개념 찾기         | codemap-search `search`                                          |
+| 정확한 문자열, 파일 경로 찾기                 | codemap-search `grep`, `find`                                    |
+| 소스 읽기                                     | codemap-search `read` (`view=definitions`는 개요만)              |
+| 심볼의 정의, 호출하는 곳 찾기                 | serena `find_symbol`, `find_referencing_symbols`                 |
+| 이름 바꾸기, 심볼 단위로 고치기               | serena `rename_symbol`, `replace_symbol_body`                    |
+| 파일 하나의 타입 오류 확인                    | serena `get_diagnostics_for_file`                                |
+| `src/components/atoms`에 넣을 shadcn 컴포넌트 | shadcn `search_items_in_registries`, `get_add_command_for_items` |
+
+1. 세션에서 처음 쓸 때 codemap-search와 serena의 `initial_instructions`를 한 번씩 부른다.
+2. 여러 곳에서 쓰는 함수를 고치기 전에 `find_referencing_symbols`로 호출하는 곳을 확인한다.
+3. 방금 고친 파일은 `search` 색인에 늦게 반영된다. `grep`이나 `read`로 확인한다.
+4. shadcn이 알려 준 설치 명령은 Bun으로 실행한다(`bunx --bun shadcn@latest add ...`).
+5. 서브에이전트에게 코드 작업을 맡길 때도 이 순서를 알려 준다.
+
+셸(`rg`, `ast-grep`)은 이 도구들이 다루지 않는 일에만 쓴다. `node_modules` 조사나 개수 세기가 그렇다.
 
 ## Architecture
 
@@ -34,11 +72,11 @@ Pre-commit hooks run automatically via Husky + lint-staged (Prettier → ESLint 
 
 ### Route Groups
 
-| Group    | Paths                   | Notes                                                           |
-| -------- | ----------------------- | --------------------------------------------------------------- |
-| `(main)` | `/`                     | Hero → Now → Works → Projects → Career → Stack → Blog → Contact |
-| `(sub)`  | `/about`                | 자기소개, 학력                                                  |
-| `(blog)` | `/blog`, `/blog/[slug]` | 마크다운 기반 블로그                                            |
+| Group    | Paths                   | Notes                                                   |
+| -------- | ----------------------- | ------------------------------------------------------- |
+| `(main)` | `/`                     | three.js 3D 단편 영화. 항상 자동 재생된다(DESIGN.md §8) |
+| `(sub)`  | `/about`                | 자기소개, 학력                                          |
+| `(blog)` | `/blog`, `/blog/[slug]` | 마크다운 기반 블로그                                    |
 
 ### 블로그
 
@@ -89,7 +127,7 @@ DOM 반영은 `useThemeModel.subscribe()`로 처리하고, 구독을 rehydrate�
 
 Tailwind CSS v4 + shadcn/ui (new-york, neutral base). 디자인 토큰은 `src/styles/globals.css`의 `@theme static`에 있고, 시그니처 컬러는 `#00aaff`다. 커스텀 유틸리티(`bg-dot-grid`, `bg-brand-glow`)는 `@layer utilities`가 아니라 `@utility` 디렉티브로 등록해야 `eslint-plugin-better-tailwindcss`가 인식한다.
 
-motion(`motion/react`)은 Hero 진입 애니메이션에만 쓴다. SVG는 `@svgr/webpack`으로 React 컴포넌트로 가져온다.
+홈 영화를 고칠 때는 `film-craft` 스킬을 먼저 읽는다. SVG는 `@svgr/webpack`으로 React 컴포넌트로 가져온다.
 
 ### Path Alias
 

@@ -23,8 +23,8 @@
 		"prettier": "prettier --write .",
 		"type-check": "tsc --noEmit",
 		"type-check:watch": "tsc --noEmit --watch",
-		"preinstall": "npx only-allow pnpm",
-		"prepare": "node .husky/install.mjs"
+		"preinstall": "bunx only-allow bun",
+		"prepare": "bun .husky/install.mjs"
 	},
 	"dependencies": {
 		"@tailwindcss/postcss": "^4.3.3",
@@ -40,6 +40,7 @@
 		"react-dom": "19.2.8",
 		"tailwind-merge": "^3.6.0",
 		"tailwindcss": "^4.3.3",
+		"three": "^0.187.0",
 		"ts-pattern": "^5.9.0",
 		"zustand": "^5.0.15"
 	},
@@ -55,6 +56,7 @@
 		"@types/node": "^26.2.0",
 		"@types/react": "^19.2.18",
 		"@types/react-dom": "^19.2.4",
+		"@types/three": "^0.187.0",
 		"@typescript-eslint/eslint-plugin": "^8.67.0",
 		"@typescript-eslint/parser": "^8.67.0",
 		"eslint": "^9.39.5",
@@ -76,30 +78,26 @@
 	},
 	"lint-staged": {
 		"*.{js,jsx,ts,tsx}": [
-			"bash -c 'pnpm prettier'",
-			"bash -c 'pnpm lint'",
-			"bash -c 'pnpm type-check'"
+			"bash -c 'bun run prettier'",
+			"bash -c 'bun run lint'",
+			"bash -c 'bun run type-check'"
 		],
 		"*.css": [
-			"bash -c 'pnpm prettier'"
+			"bash -c 'bun run prettier'"
 		],
 		"*.{json,md}": [
-			"bash -c 'pnpm prettier'"
+			"bash -c 'bun run prettier'"
 		]
 	},
-	"packageManager": "pnpm@10.12.2+sha512.a32540185b964ee30bb4e979e405adc6af59226b438ee4cc19f9e8773667a66d302f5bfee60a39d3cac69e35e4b96e708a71dd002b7e9359c4112a1722ac323f",
+	"packageManager": "bun@1.4.4",
 	"engines": {
-		"node": ">=22.14.0"
-	},
-	"volta": {
-		"node": "22.14.0",
-		"pnpm": "10.11.1"
+		"bun": ">=1.4.4"
 	},
 	"browserslist": [
-		"chrome >= 93",
-		"firefox >= 92",
+		"chrome >= 97",
+		"firefox >= 104",
 		"safari >= 15.4",
-		"edge >= 93",
+		"edge >= 97",
 		"not dead"
 	]
 }

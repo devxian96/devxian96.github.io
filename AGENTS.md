@@ -4,9 +4,9 @@
 
 장석현(devxian96)의 개인 포트폴리오 사이트입니다. GitHub Pages로 정적 배포되는 Next.js 16 App Router 애플리케이션입니다.
 
-**기술 스택**: Next.js 16, React 19, TypeScript 5.9 strict, Tailwind CSS v4, shadcn/ui, Zustand 5, motion 12
+**기술 스택**: Next.js 16, React 19, TypeScript 6.0 strict, Tailwind CSS v4, shadcn/ui, Zustand 5, three.js
 
-**요구사항**: pnpm only, Node >=22.14.0. Dev port 3000.
+**요구사항**: Bun only(>=1.4.4). Dev port 3000.
 
 **규칙 출처**: 설정·린트 룰·디렉토리 구조는 `buzzle-landing`을 정본으로 맞췄습니다. 다만 배포 대상이 GitHub Pages이므로 서버 런타임에 의존하는 항목(standalone 출력, rewrites, headers, Sentry, Orval)은 의도적으로 빠져 있습니다.
 
@@ -66,7 +66,7 @@ tags: [Next.js, 회고]
 
 ### 필수 규칙
 
-- **패키지 매니저**: `pnpm` only. npm/yarn 사용 금지 (`preinstall`이 차단).
+- **패키지 매니저**: `bun` only. npm/yarn/pnpm/npx 사용 금지 (`preinstall`이 차단). 쓰는 법은 [CLAUDE.md](./CLAUDE.md)의 Bun 절을 본다.
 - **Page 컴포넌트**: 모든 `page.tsx`는 Server Component로 Template 1개만 렌더
     - hooks 금지 (커스텀 ESLint 규칙: `no-hooks-in-page`)
     - arrow function 컴포넌트 + `interface Props` 필수
@@ -102,9 +102,9 @@ tags: [Next.js, 회고]
 
 ## 주요 개발 흐름
 
-1. **개발 서버**: `pnpm dev` (port 3000)
-2. **린트/타입**: `pnpm lint`, `pnpm type-check`
-3. **빌드**: `pnpm build` → `out/`
+1. **개발 서버**: `bun run dev` (port 3000)
+2. **린트/타입**: `bun run lint`, `bun run type-check`
+3. **빌드**: `bun run build` → `out/`
 4. **커밋**: Husky + lint-staged + commitlint (Conventional Commits)
 5. **배포**: `main` 푸시 시 GitHub Actions가 lint → type-check → build → Pages 업로드
 

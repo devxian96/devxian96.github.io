@@ -14,10 +14,9 @@ on:
         branches: [main]
     workflow_dispatch:
 
+# 빌드는 읽기만 한다. Pages에 쓰는 권한은 deploy 잡에만 준다.
 permissions:
     contents: read
-    pages: write
-    id-token: write
 
 # 배포가 겹치면 나중 것이 먼저 끝나 예전 빌드가 최종본이 될 수 있다.
 # cancel-in-progress: false — 진행 중인 배포는 끝까지 마치게 둔다.
@@ -33,29 +32,23 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v4
 
-            - name: Setup Node
-              uses: actions/setup-node@v4
+            # 패키지 매니저와 런타임이 모두 Bun이라 setup-node는 쓰지 않는다.
+            # 버전은 package.json의 packageManager 필드가 고정한다.
+            # 외부 액션이라 태그 대신 커밋 SHA로 고정한다. 태그는 나중에 다른 코드를 가리킬 수 있다.
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
-                  node-version-file: .nvmrc
+                  bun-version-file: package.json
 
-            # pnpm/action-setup 대신 Node에 내장된 corepack을 쓴다.
-            # package.json의 packageManager 필드가 버전을 고정하므로 결과는 동일하고,
-            # 잡이 내려받는 액션이 하나 줄어 GitHub 장애·스로틀링(429)에 걸릴 확률이 낮아진다.
-            #
-            # setup-node의 `cache: pnpm`은 쓰지 않는다 — 캐시 탐색이 pnpm을 먼저 요구해서
-            # corepack보다 앞서 실행되어야 하는데, 그러면 Node 교체 시 shim이 어긋난다.
-            # 설치가 20초쯤 길어지지만 배포가 액션 다운로드에 걸려 멈추는 편이 더 비싸다.
-            - name: Setup pnpm
-              run: corepack enable
-
+            # bun.lock과 package.json이 어긋나면 여기서 실패한다.
             - name: Install dependencies
-              run: pnpm install --frozen-lockfile
+              run: bun ci
 
             - name: Lint
-              run: pnpm lint
+              run: bun run lint
 
             - name: Type check
-              run: pnpm type-check
+              run: bun run type-check
 
             # actions/configure-pages는 쓰지 않는다.
             # 이 워크플로는 그 액션의 출력(base_path, origin)을 하나도 참조하지 않고,
@@ -64,7 +57,7 @@ jobs:
             # 배포가 걸릴 확률도 그만큼 줄어든다.
 
             - name: Build
-              run: pnpm build
+              run: bun run build
 
             - name: Upload artifact
               uses: actions/upload-pages-artifact@v3
@@ -74,6 +67,9 @@ jobs:
     deploy:
         needs: build
         runs-on: ubuntu-latest
+        permissions:
+            pages: write
+            id-token: write
         environment:
             name: github-pages
             url: ${{ steps.deployment.outputs.page_url }}

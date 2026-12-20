@@ -1,0 +1,3 @@
+# `bun run`이 node 대신 Bun으로 실행하게 한다. next, eslint, tsc, commitlint가 모두 해당한다.
+[run]
+bun = true

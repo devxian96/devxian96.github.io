@@ -6,29 +6,29 @@
 
 ## 스택
 
-Next.js 16 · React 19 · TypeScript 5.9 (strict) · Tailwind CSS v4 · shadcn/ui · Zustand 5 · motion 12
+Next.js 16 · React 19 · TypeScript 6.0 (strict) · Tailwind CSS v4 · shadcn/ui · Zustand 5 · three.js
 
 GitHub Pages에 정적 export(`output: 'export'`)로 배포된다.
 
 ## 실행
 
 ```bash
-pnpm install
-pnpm dev          # http://localhost:3000
+bun install
+bun run dev       # http://localhost:3000
 ```
 
-pnpm 전용이다 (`preinstall`이 npm/yarn을 막는다). Node 22.14.0 이상.
+Bun 전용이다(1.4.4 이상). `preinstall`이 npm, yarn, pnpm을 막는다. 스크립트도 Bun으로 실행되므로 Node는 없어도 된다.
 
 ## 스크립트
 
-| 명령              | 설명                  |
-| ----------------- | --------------------- |
-| `pnpm dev`        | 개발 서버 (port 3000) |
-| `pnpm build`      | 정적 빌드 → `out/`    |
-| `pnpm lint`       | ESLint                |
-| `pnpm eslint:fix` | ESLint 자동 수정      |
-| `pnpm type-check` | `tsc --noEmit`        |
-| `pnpm prettier`   | 포맷팅                |
+| 명령                 | 설명                  |
+| -------------------- | --------------------- |
+| `bun run dev`        | 개발 서버 (port 3000) |
+| `bun run build`      | 정적 빌드 → `out/`    |
+| `bun run lint`       | ESLint                |
+| `bun run eslint:fix` | ESLint 자동 수정      |
+| `bun run type-check` | `tsc --noEmit`        |
+| `bun run prettier`   | 포맷팅                |
 
 ## 배포
 

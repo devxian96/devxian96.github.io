@@ -38,6 +38,7 @@
         "**/.yarn": true,
         "**/.pnp.*": true
     },
+    "npm.packageManager": "bun",
     "eslint.nodePath": ".yarn/sdks",
     "prettier.prettierPath": ".yarn/sdks/prettier/index.cjs",
     "typescript.tsdk": ".yarn/sdks/typescript/lib",
