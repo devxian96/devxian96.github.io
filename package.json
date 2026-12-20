@@ -23,7 +23,7 @@
 		"prettier": "prettier --write .",
 		"type-check": "tsc --noEmit",
 		"type-check:watch": "tsc --noEmit --watch",
-		"preinstall": "bunx only-allow bun",
+		"preinstall": "case \"$npm_config_user_agent\" in bun/*) ;; *) echo \"이 저장소는 bun 전용입니다. bun install을 쓰세요.\" >&2; exit 1 ;; esac",
 		"prepare": "bun .husky/install.mjs"
 	},
 	"dependencies": {
