@@ -17,6 +17,10 @@ src/utils/film/
   shots.ts                 팔레트와 편집본. 쪽마다 칸과 카메라
   ink.ts                   재질 셰이더와 인쇄 셰이더
   sculpt.ts                거리 함수 조형과 뼈 심기
+  shapes.ts                물건 깎기(slab, wedge, turned)와 부품 묶기(fuse)
+  blocks.ts                건물 종류와 배치, 발코니와 옥탑. 창은 ink.ts의 TOWER가 그린다
+  acting.ts                인물의 연기 대본. [시각, 감정, 바뀌는 시간]을 시각 순으로 적는다
+  keyboard.ts              75% 배열 자판. 키마다 너비와 글자가 다르다
   coder.ts, kitty.ts       인물
   room.ts, roomProps.ts    방과 소품
   city.ts, cityProps.ts    도시와 소품
@@ -76,6 +80,8 @@ src/utils/film/
 
 - 재질마다 번호(`uId`)가 달라서 맞닿은 재질 사이에 선이 생긴다. 선을 없애려면 같은 재질을 쓴다.
 - 부분 투명은 없다. 알파 0.5를 기준으로 버린다. 겹치는 빛은 망점으로 표현한다.
+- 그림자는 `press.cast`가 칸마다 주광 자리에서 깊이를 찍어 만든다. 같은 방을 여러 칸이 쓰면 한 번만 찍는다. 그늘에 남는 빛은 `uShadowLeft`, 책상 밑 되비침은 `reached`에서 정한다. 틈의 어둠은 `COMPOSITE`의 `crease`다.
+- `cast`는 GLSL 예약어다. 셰이더 변수 이름으로 쓰면 화면이 통째로 까맣다.
 - 바깥 풍경 효과는 카메라에서 8m 넘게 떨어진 면에만 건다. 방 안에 새지 않는다.
 - 창이 한 픽셀보다 작아지면(`fwidth`) 망점으로 뭉갠다. 안 그러면 먼 건물이 자글거린다.
 - 그림이 있는 재질(간판, 광고판)은 안개에서 뺀다. 멀어도 읽혀야 한다.

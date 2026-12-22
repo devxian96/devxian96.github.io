@@ -150,7 +150,18 @@ export const useFilm = () => {
 					}),
 				]),
 			])
-				.then(([{ createFilm }]) => {
+				.then(async ([{ createFilm }]) => {
+					if (gone) {
+						return;
+					}
+
+					// 모형을 굽는 동안 화면이 멎는다. 안내를 먼저 그린 뒤에 시작한다. 뒤에 있는 탭은 그림을 기다리지 않는다.
+					root.dataset.mode = 'building';
+					await new Promise((resolve) => {
+						requestAnimationFrame(() => setTimeout(resolve));
+						setTimeout(resolve, 200);
+					});
+
 					if (gone) {
 						return;
 					}

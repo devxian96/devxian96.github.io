@@ -298,8 +298,9 @@
 	cursor: pointer;
 }
 
-/* 준비가 길어질 때만 알린다. 0.6초 안에 시작하면 보이지 않는다. */
-.film[data-mode='loading']::after {
+/* 내려받기가 0.6초를 넘기거나, 모형을 굽느라 화면이 멎을 때 알린다. */
+.film[data-mode='loading']::after,
+.film[data-mode='building']::after {
 	content: '불러오는 중';
 	position: absolute;
 	inset: 0;
@@ -310,6 +311,11 @@
 	opacity: 0;
 	pointer-events: none;
 	animation: film-wait 0s 600ms forwards;
+}
+
+.film[data-mode='building']::after {
+	opacity: 1;
+	animation: none;
 }
 
 @keyframes film-wait {

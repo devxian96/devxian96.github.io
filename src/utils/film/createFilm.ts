@@ -42,6 +42,7 @@ export const createFilm = (canvas: HTMLCanvasElement, onChange: () => void) => {
 	const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 	let aspect = 1;
 	let ratio = Math.min(devicePixelRatio, 1.75);
+	let isShaded = true;
 
 	sky.frustumCulled = false;
 	scene.add(sky, room.root, city.root);
@@ -53,7 +54,7 @@ export const createFilm = (canvas: HTMLCanvasElement, onChange: () => void) => {
 		room.pose(Math.floor(time * POSE_RATE) / POSE_RATE);
 		city.pose(time);
 		press.begin();
-		shot.panels.forEach(({ palette, frame, camera: spot, lens, roll, alone }) => {
+		shot.panels.forEach(({ palette, frame, camera: spot, lens, roll, alone, tall }) => {
 			const [left = 0, lift = 0, depth = 0, toLeft = 0, toLift = 0, toDepth = 0] = spot;
 			const shape = ((frame.right - frame.left) / Math.max(frame.high - frame.low, 0.001)) * aspect;
 			const half = Math.tan((lens * Math.PI) / 360);
@@ -78,7 +79,18 @@ export const createFilm = (canvas: HTMLCanvasElement, onChange: () => void) => {
 			} else if (aspect >= 1) {
 				camera.setViewOffset(1, 1, -0.12, 0, 1, 1);
 			} else {
-				camera.setViewOffset(1, 1, 0, 0.12, 1, 1);
+				camera.setViewOffset(1, 1, tall[0], tall[1], 1, 1);
+			}
+
+			// 방 안의 빛은 도시에, 바깥의 빛은 방에 닿지 않는다. 그림자를 찍을 때 반대쪽을 뺀다.
+			const isInside = palette.range < 10;
+
+			if (isShaded) {
+				city.root.visible = !isInside;
+				room.root.visible = isInside;
+				press.cast(scene, camera, isInside);
+				city.root.visible = true;
+				room.root.visible = true;
 			}
 
 			press.panel(scene, camera, frame, shot.skew);
@@ -104,11 +116,14 @@ export const createFilm = (canvas: HTMLCanvasElement, onChange: () => void) => {
 		press.resize(width, height, ratio);
 	};
 
-	/** 프레임이 밀리는 기기에서 해상도를 한 단계 낮춘다. 장면과 효과는 그대로 둔다. */
+	/** 프레임이 밀리는 기기에서 해상도를 한 단계 낮춘다. 바닥까지 낮춰도 밀리면 그림자를 끈다. */
 	const relax = () => {
 		if (ratio > 0.7) {
 			ratio = Math.max(ratio * 0.8, 0.7);
 			resize();
+		} else if (isShaded) {
+			isShaded = false;
+			press.plain();
 		}
 	};
 

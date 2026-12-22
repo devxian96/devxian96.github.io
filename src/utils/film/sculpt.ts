@@ -9,6 +9,9 @@ import { clamp01, mix } from '@/utils/film/math';
 export type Field = (left: number, lift: number, depth: number) => number;
 export type Spot = readonly [number, number, number];
 
+/** `Math.hypot`은 몇 배 느리다. 굽는 동안 수백만 번 불린다. */
+const span = (left: number, lift: number, depth: number) => Math.sqrt(left * left + lift * lift + depth * depth);
+
 export const capsule = (from: Spot, to: Spot, thin: number, thick = thin): Field => {
 	const [ax, ay, az] = from;
 	const [bx, by, bz] = [to[0] - ax, to[1] - ay, to[2] - az];
@@ -17,17 +20,13 @@ export const capsule = (from: Spot, to: Spot, thin: number, thick = thin): Field
 	return (left, lift, depth) => {
 		const along = clamp01(((left - ax) * bx + (lift - ay) * by + (depth - az) * bz) / long);
 
-		return (
-			Math.hypot(left - ax - bx * along, lift - ay - by * along, depth - az - bz * along) -
-			mix(thin, thick, along)
-		);
+		return span(left - ax - bx * along, lift - ay - by * along, depth - az - bz * along) - mix(thin, thick, along);
 	};
 };
-export const egg = (at: Spot, size: Spot): Field => {
-	const least = Math.min(...size);
+export const egg = ([ax, ay, az]: Spot, [wide, tall, deep]: Spot): Field => {
+	const least = Math.min(wide, tall, deep);
 
-	return (left, lift, depth) =>
-		(Math.hypot((left - at[0]) / size[0], (lift - at[1]) / size[1], (depth - at[2]) / size[2]) - 1) * least;
+	return (left, lift, depth) => (span((left - ax) / wide, (lift - ay) / tall, (depth - az) / deep) - 1) * least;
 };
 /** 두 덩어리를 `soft`만큼 녹여 잇는다. */
 export const melt = (one: number, two: number, soft: number) => {
@@ -36,81 +35,138 @@ export const melt = (one: number, two: number, soft: number) => {
 	return mix(two, one, share) - soft * share * (1 - share);
 };
 
+/** `two`를 파낸다. 파인 가장자리를 `soft`만큼 굴린다. */
+export const carve = (one: number, two: number, soft: number) => -melt(-one, two, soft);
+
+/** 거리를 한꺼번에 가늠하는 묶음의 한 변(칸). */
+const BLOCK = 4;
+
 /** 거리 함수를 메시로 굽는다(surface nets). 법선은 거리 함수의 기울기에서 바로 얻는다. */
 export const bake = (field: Field, low: Spot, high: Spot, step: number) => {
 	const [wide, tall, deep] = [0, 1, 2].map(
 		(axis) => Math.ceil(((high[axis] ?? 0) - (low[axis] ?? 0)) / step) + 1,
 	) as [number, number, number];
 	const at = (left: number, lift: number, depth: number) => left + wide * (lift + tall * depth);
-	const values = new Float32Array(wide * tall * deep);
+	const values = new Float32Array(wide * tall * deep).fill(1);
 	const cells = new Int32Array(wide * tall * deep).fill(-1);
 	const spots: number[] = [];
 	const normals: number[] = [];
 	const faces: number[] = [];
 
-	for (let k = 0; k < deep; k += 1) {
-		for (let j = 0; j < tall; j += 1) {
-			for (let i = 0; i < wide; i += 1) {
-				values[at(i, j, k)] = field(low[0] + i * step, low[1] + j * step, low[2] + k * step);
+	const measure = (left: number, lift: number, depth: number) =>
+		field(low[0] + left * step, low[1] + lift * step, low[2] + depth * step);
+
+	/** 표면이 지날 수 있는 묶음의 첫 칸. */
+	const close: Spot[] = [];
+	/** 묶음 하나의 칸을 차례로 들른다. 끝에서 `spare`칸은 남긴다. */
+	const visit = (
+		[left, lift, depth]: Spot,
+		spare: number,
+		act: (column: number, row: number, layer: number) => void,
+	) => {
+		const [right, top, back] = [
+			Math.min(left + BLOCK, wide - spare),
+			Math.min(lift + BLOCK, tall - spare),
+			Math.min(depth + BLOCK, deep - spare),
+		];
+
+		for (let k = depth; k < back; k += 1) {
+			for (let j = lift; j < top; j += 1) {
+				for (let i = left; i < right; i += 1) {
+					act(i, j, k);
+				}
+			}
+		}
+	};
+
+	// 한 묶음(4칸)의 가운데가 표면에서 멀면 안팎만 적고 넘어간다. 대부분의 칸이 여기서 끝난다.
+	// 주름을 더한 식이 거리를 1.9배 넘게 부풀리면 표면을 건너뛰어 구멍이 난다.
+	for (let k = 0; k < deep; k += BLOCK) {
+		for (let j = 0; j < tall; j += BLOCK) {
+			for (let i = 0; i < wide; i += BLOCK) {
+				const middle = measure(i + BLOCK / 2, j + BLOCK / 2, k + BLOCK / 2);
+				const block: Spot = [i, j, k];
+
+				if (Math.abs(middle) <= step * BLOCK * 1.7) {
+					close.push(block);
+					visit(block, 0, (left, lift, depth) => {
+						values[at(left, lift, depth)] = measure(left, lift, depth);
+					});
+				} else if (middle < 0) {
+					visit(block, 0, (left, lift, depth) => {
+						values[at(left, lift, depth)] = -1;
+					});
+				}
 			}
 		}
 	}
 
 	const corner = (left: number, lift: number, depth: number) => values[at(left, lift, depth)] ?? 1;
 
-	for (let k = 0; k < deep - 1; k += 1) {
-		for (let j = 0; j < tall - 1; j += 1) {
-			for (let i = 0; i < wide - 1; i += 1) {
-				// 표면에서 먼 칸은 건너뛴다. 거리 함수라 한 귀퉁이만 봐도 알 수 있다.
-				if (Math.abs(corner(i, j, k)) > step * 2.5) {
-					continue;
-				}
+	close.forEach((block) => {
+		visit(block, 1, (column, row, layer) => {
+			// 여덟 귀퉁이가 모두 안쪽이거나 모두 바깥이면 표면이 지나지 않는다.
+			const isInside = corner(column, row, layer) < 0;
 
-				const sum = [0, 0, 0];
-				let hits = 0;
-				const cross = (from: Spot, to: Spot) => {
-					const one = corner(i + from[0], j + from[1], k + from[2]);
-					const two = corner(i + to[0], j + to[1], k + to[2]);
-
-					if (one < 0 !== two < 0) {
-						const share = one / (one - two);
-
-						from.forEach((value, axis) => {
-							sum[axis] = (sum[axis] ?? 0) + mix(value, to[axis] ?? 0, share);
-						});
-						hits += 1;
-					}
-				};
-
-				[0, 1].forEach((one) => {
-					[0, 1].forEach((two) => {
-						cross([0, one, two], [1, one, two]);
-						cross([one, 0, two], [one, 1, two]);
-						cross([one, two, 0], [one, two, 1]);
-					});
-				});
-
-				if (hits > 0) {
-					const [left, lift, depth] = [
-						low[0] + (i + (sum[0] ?? 0) / hits) * step,
-						low[1] + (j + (sum[1] ?? 0) / hits) * step,
-						low[2] + (k + (sum[2] ?? 0) / hits) * step,
-					];
-					const tiny = step * 0.6;
-					const slope = [
-						field(left + tiny, lift, depth) - field(left - tiny, lift, depth),
-						field(left, lift + tiny, depth) - field(left, lift - tiny, depth),
-						field(left, lift, depth + tiny) - field(left, lift, depth - tiny),
-					];
-					const size = Math.hypot(...slope) || 1;
-
-					cells[at(i, j, k)] = spots.length / 3;
-					spots.push(left, lift, depth);
-					normals.push(...slope.map((value) => value / size));
-				}
+			if (
+				corner(column + 1, row, layer) < 0 === isInside &&
+				corner(column, row + 1, layer) < 0 === isInside &&
+				corner(column, row, layer + 1) < 0 === isInside &&
+				corner(column + 1, row + 1, layer) < 0 === isInside &&
+				corner(column + 1, row, layer + 1) < 0 === isInside &&
+				corner(column, row + 1, layer + 1) < 0 === isInside &&
+				corner(column + 1, row + 1, layer + 1) < 0 === isInside
+			) {
+				return;
 			}
-		}
-	}
+
+			const sum = [0, 0, 0];
+			let hits = 0;
+			const cross = (from: Spot, to: Spot) => {
+				const one = corner(column + from[0], row + from[1], layer + from[2]);
+				const two = corner(column + to[0], row + to[1], layer + to[2]);
+
+				if (one < 0 !== two < 0) {
+					const share = one / (one - two);
+
+					from.forEach((value, axis) => {
+						sum[axis] = (sum[axis] ?? 0) + mix(value, to[axis] ?? 0, share);
+					});
+					hits += 1;
+				}
+			};
+
+			[0, 1].forEach((one) => {
+				[0, 1].forEach((two) => {
+					cross([0, one, two], [1, one, two]);
+					cross([one, 0, two], [one, 1, two]);
+					cross([one, two, 0], [one, two, 1]);
+				});
+			});
+
+			if (hits > 0) {
+				const [left, lift, depth] = [
+					low[0] + (column + (sum[0] ?? 0) / hits) * step,
+					low[1] + (row + (sum[1] ?? 0) / hits) * step,
+					low[2] + (layer + (sum[2] ?? 0) / hits) * step,
+				];
+				const tiny = step * 0.6;
+				// 정사면체 네 귀퉁이만 재서 기울기를 얻는다. 여섯 번 재는 것과 결과가 같다.
+				const [one, two, three, four] = [
+					field(left + tiny, lift - tiny, depth - tiny),
+					field(left - tiny, lift - tiny, depth + tiny),
+					field(left - tiny, lift + tiny, depth - tiny),
+					field(left + tiny, lift + tiny, depth + tiny),
+				] as const;
+				const slope = [one - two - three + four, three - one - two + four, two - one - three + four];
+				const size = Math.hypot(...slope) || 1;
+
+				cells[at(column, row, layer)] = spots.length / 3;
+				spots.push(left, lift, depth);
+				normals.push(...slope.map((value) => value / size));
+			}
+		});
+	});
 
 	const quad = (...around: [number, number, number, number]) => {
 		const [one, two, three, four] = around.map((cell) => cells[cell] ?? -1) as [number, number, number, number];
@@ -120,25 +176,40 @@ export const bake = (field: Field, low: Spot, high: Spot, step: number) => {
 		}
 	};
 
-	for (let k = 1; k < deep - 1; k += 1) {
-		for (let j = 1; j < tall - 1; j += 1) {
-			for (let i = 1; i < wide - 1; i += 1) {
-				const inside = corner(i, j, k) < 0;
+	close.forEach((block) => {
+		visit(block, 1, (column, row, layer) => {
+			if (column > 0 && row > 0 && layer > 0) {
+				const inside = corner(column, row, layer) < 0;
 
-				if (inside !== corner(i + 1, j, k) < 0) {
-					quad(at(i, j - 1, k - 1), at(i, j, k - 1), at(i, j, k), at(i, j - 1, k));
+				if (inside !== corner(column + 1, row, layer) < 0) {
+					quad(
+						at(column, row - 1, layer - 1),
+						at(column, row, layer - 1),
+						at(column, row, layer),
+						at(column, row - 1, layer),
+					);
 				}
 
-				if (inside !== corner(i, j + 1, k) < 0) {
-					quad(at(i - 1, j, k - 1), at(i, j, k - 1), at(i, j, k), at(i - 1, j, k));
+				if (inside !== corner(column, row + 1, layer) < 0) {
+					quad(
+						at(column - 1, row, layer - 1),
+						at(column, row, layer - 1),
+						at(column, row, layer),
+						at(column - 1, row, layer),
+					);
 				}
 
-				if (inside !== corner(i, j, k + 1) < 0) {
-					quad(at(i - 1, j - 1, k), at(i, j - 1, k), at(i, j, k), at(i - 1, j, k));
+				if (inside !== corner(column, row, layer + 1) < 0) {
+					quad(
+						at(column - 1, row - 1, layer),
+						at(column, row - 1, layer),
+						at(column, row, layer),
+						at(column - 1, row, layer),
+					);
 				}
 			}
-		}
-	}
+		});
+	});
 
 	const geometry = new BufferGeometry();
 

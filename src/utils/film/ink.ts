@@ -1,5 +1,6 @@
 import {
 	Color,
+	DepthTexture,
 	DoubleSide,
 	GLSL3,
 	HalfFloatType,
@@ -7,6 +8,7 @@ import {
 	Mesh,
 	NearestFilter,
 	OrthographicCamera,
+	PerspectiveCamera,
 	PlaneGeometry,
 	Scene,
 	ShaderMaterial,
@@ -15,7 +17,7 @@ import {
 	Vector4,
 	WebGLRenderTarget,
 } from 'three';
-import type { PerspectiveCamera, Texture, WebGLRenderer } from 'three';
+import type { Texture, WebGLRenderer } from 'three';
 
 /**
  * 그래픽 노블 인쇄기. 빛을 부드럽게 계산하지 않고 그림자·바탕·하이라이트 세 단으로 끊고, 사이를 망점으로 채운다.
@@ -58,6 +60,15 @@ const shared = {
 	/** 도시에서 불이 켜진 창의 비율과, 건물이 솟은 정도. */
 	uWindows: { value: 0 },
 	uGrow: { value: 0 },
+	/** 주광에서 본 깊이. 여기에 가려진 자리가 그림자다. */
+	uShadow: { value: null as Texture | null },
+	uShadowView: { value: new Matrix4() },
+	/** 표면에서 띄워 재는 거리. 자기 그림자가 얼룩지지 않게 한다. */
+	uShadowLift: { value: 0 },
+	/** 그림자 속에 남는 주광. */
+	uShadowLeft: { value: 1 },
+	/** 1이면 그림자용 깊이만 찍는 중이다. */
+	uCast: { value: 0 },
 };
 
 export const city = { windows: shared.uWindows, grow: shared.uGrow };
@@ -67,10 +78,16 @@ const VERTEX = `
 	out vec3 vNormal2;
 	out vec3 vView;
 	out vec2 vUv2;
-	out float vSeed;
 	uniform float uGrow;
+	#ifdef RISING
+		// [색 씨앗, 솟는 차례, 종류].
+		in vec3 aTower;
+		flat out vec3 vTower;
+		flat out vec3 vSize;
+		out vec3 vPlace;
+	#endif
 	#ifdef TOWER
-		in vec2 aTower;
+		in vec3 aSize;
 	#endif
 	#ifdef PIECES
 		in vec4 aPiece;
@@ -86,20 +103,30 @@ const VERTEX = `
 			#include <skinning_vertex>
 			spot = transformed;
 		#endif
-		vSeed = 0.0;
 		mat4 placed = modelMatrix;
 		#ifdef USE_INSTANCING
 			placed = modelMatrix * instanceMatrix;
 		#endif
-		#ifdef TOWER
+		#ifdef RISING
 			float rise = clamp((uGrow - aTower.y) * 8.0, 0.0, 1.0);
-			float over = 1.0 + 2.7 * pow(rise - 1.0, 3.0) + 1.7 * pow(rise - 1.0, 2.0);
-			spot.y = (spot.y + 0.5) * over - 0.5;
+			// 밑이 음수인 pow는 GPU마다 값이 달라 곱으로 쓴다.
+			float ease = rise - 1.0;
+			float over = 1.0 + (2.7 * ease + 1.7) * ease * ease;
+			vTower = aTower;
+			#ifdef TOWER
+				vSize = aSize;
+			#else
+				vSize = vec3(length(placed[0].xyz), length(placed[1].xyz), length(placed[2].xyz));
+			#endif
+			// 건물 발치에서 잰 자리. 솟는 동안 창과 발코니가 함께 눌렸다 펴진다.
+			vPlace = position * vSize + vec3(0.0, vSize.y * 0.5, 0.0);
 			// 아직 솟지 않은 건물은 점으로 접어 바닥에 윤곽선을 남기지 않는다.
 			spot *= step(0.001, rise);
-			vSeed = aTower.x;
 		#endif
 		vec4 world = placed * vec4(spot, 1.0);
+		#ifdef RISING
+			world.y = (world.y + 24.0) * over - 24.0;
+		#endif
 		vec4 eye = viewMatrix * world;
 		vWorld = world.xyz;
 		vNormal2 = normalize(mat3(placed) * objectNormal);
@@ -117,7 +144,11 @@ const FRAGMENT = `
 	in vec3 vNormal2;
 	in vec3 vView;
 	in vec2 vUv2;
-	in float vSeed;
+	#ifdef RISING
+		flat in vec3 vTower;
+		flat in vec3 vSize;
+		in vec3 vPlace;
+	#endif
 	layout(location = 0) out vec4 outColor;
 	layout(location = 1) out vec4 outInfo;
 	uniform vec3 uBase, uShade, uLit, uRim, uSkyTop, uSkyLow, uKey;
@@ -126,12 +157,44 @@ const FRAGMENT = `
 		uniform sampler2D uMap;
 		uniform vec4 uCrop;
 	#endif
+	uniform sampler2D uShadow;
+	uniform mat4 uShadowView;
+	uniform float uShadowLift, uShadowLeft, uCast;
 	float hash(vec2 spot) { return fract(sin(dot(spot, vec2(127.1, 311.7))) * 43758.5453); }
+	// 주광이 닿는 정도. 가장자리는 아홉 번 재서 망점으로 번지게 한다.
+	float reached(vec3 spot) {
+		vec4 seen = uShadowView * vec4(spot, 1.0);
+		vec3 at = seen.xyz / seen.w * 0.5 + 0.5;
+		if (uShadowLeft > 0.99 || seen.w <= 0.0 || any(lessThan(at, vec3(0.002))) || any(greaterThan(at, vec3(0.998)))) return 1.0;
+		float open = 0.0;
+		for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) open += step(at.z, texture(uShadow, at.xy + vec2(i, j) * 0.0009).r);
+		// 책상 밑에는 바닥에서 되비친 빛이 남는다. 다리가 어둠에 묻히지 않는다.
+		float left = max(uShadowLeft, 0.7 * (1.0 - smoothstep(0.55, 0.74, spot.y)));
+		return mix(left, 1.0, open / 9.0);
+	}
 	float dots(vec2 spot) {
 		vec2 turned = mat2(0.80, -0.60, 0.60, 0.80) * spot / uDot;
 		return length(fract(turned) - 0.5) * 1.41;
 	}
+	#ifdef RISING
+		// 건물마다 벽 색이 다르다. 아파트(0, 3)는 페인트를 칠한 듯 옅다.
+		vec3 paint(float seed, float kind) {
+			vec3 tint = seed < 0.3 ? uBase : seed < 0.55 ? vec3(0.37, 0.16, 0.80) : seed < 0.8 ? vec3(0.74, 0.13, 0.50) : vec3(0.05, 0.50, 0.68);
+			tint = mix(uBase, tint, 0.85);
+			return kind < 0.5 || kind > 2.5 ? mix(tint, vec3(0.86, 0.78, 0.96), 0.34) : tint;
+		}
+	#endif
 	void main() {
+		if (uCast > 0.5) {
+			// 빛나는 간판과 글자는 그림자를 만들지 않는다.
+			#ifdef SKY
+				discard;
+			#endif
+			if (uGlow > 0.9) discard;
+			outColor = outInfo = vec4(0.0);
+			return;
+		}
+		float mark = 0.0;
 		float grain = dots(gl_FragCoord.xy);
 		#ifdef SKY
 			float lift = clamp(normalize(vWorld - cameraPosition).y * 1.7 + 0.12, 0.0, 1.0);
@@ -155,6 +218,7 @@ const FRAGMENT = `
 		vec3 toKey = uKey - vWorld;
 		float far = length(toKey);
 		float light = max(dot(normal, toKey / far), 0.0) * uPower / (1.0 + far * far / (uRange * uRange));
+		light *= reached(vWorld + normal * uShadowLift);
 		light += uFill * (0.55 + 0.45 * normal.y);
 		float mottled = light + (0.5 - grain) * 0.34;
 		vec3 base = uBase;
@@ -165,31 +229,91 @@ const FRAGMENT = `
 			base = mix(base * texel.rgb, vec3(1.0, 0.88, 0.54), uBlank);
 			alpha *= texel.a;
 		#endif
+		#ifdef TRIM
+			// 건물에 붙은 상자. 0 콘크리트, 1 벽, 2 쇠, 3 난간, 4 실외기, 5 분홍, 6 하늘, 7 풀, 8 보도.
+			float tone = vTower.z;
+			vec3 coat = paint(vTower.x, 0.0);
+			base = tone < 0.5 ? mix(coat, vec3(0.96, 0.92, 0.88), 0.5) : tone < 1.5 ? coat * 0.86 : tone < 2.5 ? vec3(0.16, 0.12, 0.40) : tone < 3.5 ? coat : tone < 4.5 ? vec3(0.78, 0.80, 0.95) : tone < 5.5 ? vec3(1.0, 0.18, 0.47) : tone < 6.5 ? vec3(0.30, 0.80, 1.0) : tone < 7.5 ? vec3(0.12, 0.64, 0.55) : vec3(0.42, 0.34, 0.74);
+			mark = 0.03 + tone * 0.05;
+			if (tone > 2.5 && tone < 3.5) {
+				// 난간의 살. 멀면 가운데 색으로 뭉갠다.
+				float along = (vSize.x > vSize.z ? vPlace.x : vPlace.z) * 2.6;
+				float bar = mix(step(0.55, fract(along)), 0.45, smoothstep(0.2, 0.5, fwidth(along)));
+				base = mix(uShade * 0.7, mix(coat, vec3(0.96, 0.92, 0.88), 0.6), max(bar, step(vSize.y * 0.86, vPlace.y)));
+			}
+		#endif
 		#ifdef TOWER
-			// 건물마다 벽 색이 다르다. 파랑 한 가지로 두면 상자를 늘어놓은 것처럼 보인다.
-			vec3 tint = vSeed < 0.3 ? base : vSeed < 0.55 ? vec3(0.37, 0.16, 0.80) : vSeed < 0.8 ? vec3(0.74, 0.13, 0.50) : vec3(0.05, 0.50, 0.68);
-			base = mix(base, tint, 0.85);
+			// 종류는 0 판상형 아파트, 1 사무 빌딩, 2 상가, 3 네 면이 모두 앞면인 탑상형 아파트. 소수부가 있으면 발코니를 형상으로 붙인 건물이다.
+			float kind = floor(vTower.z), seed = vTower.x;
+			bool flats = kind < 0.5 || kind > 2.5;
+			base = paint(seed, kind);
 			if (abs(normal.y) < 0.5) {
-				// 창 모양 넷. 바둑판, 가로 띠, 세로 띠, 촘촘한 칸.
-				float style = floor(fract(vSeed * 5.7) * 4.0);
-				vec2 pitch = style < 1.0 ? vec2(0.62, 0.5) : style < 2.0 ? vec2(0.2, 0.55) : style < 3.0 ? vec2(0.75, 0.16) : vec2(1.0, 0.75);
-				vec2 wall = vec2(abs(normal.x) > 0.5 ? vWorld.z : vWorld.x, vWorld.y) * pitch;
-				vec2 pane = fract(wall);
-				vec2 cell = floor(wall);
-				vec2 thin = fwidth(wall);
-				float frame = step(0.2, pane.x) * step(pane.x, 0.82) * step(0.24, pane.y) * step(pane.y, 0.8);
-				float pick = hash(cell + vSeed * 91.0);
-				// 같은 층은 함께 켜지는 일이 많다.
-				pick = mix(pick, hash(vec2(cell.y, vSeed * 53.0)), 0.35);
-				float hue = fract(vSeed * 7.3 + step(0.8, fract(pick * 37.0)) * 0.4);
+				bool side = abs(normal.x) > 0.5;
+				bool blind = side && kind < 0.5;
+				float breadth = side ? vSize.z : vSize.x;
+				vec2 wall = vec2((side ? vPlace.z : vPlace.x) + breadth * 0.5, vPlace.y);
+				// 너비를 칸으로 나눠떨어지게 해서 창이 모서리에서 잘리지 않는다. 층고는 어디서나 2.5다.
+				vec2 pitch = vec2(breadth / (blind ? 1.0 : max(1.0, floor(breadth / (flats ? 3.3 : kind < 1.5 ? 2.0 : 2.7) + 0.5))), 2.5);
+				vec2 cell = floor(wall / pitch);
+				vec2 spot = wall - cell * pitch;
+				vec2 thin = fwidth(wall) / pitch;
+				float coarse = max(thin.x, thin.y);
+				vec2 low = blind ? vec2(pitch.x * 0.5 - 0.5, 0.8) : flats ? vec2(0.2, 0.16) : kind < 1.5 ? vec2(0.09, 0.62) : vec2(0.38, 0.72);
+				vec2 high = blind ? vec2(pitch.x * 0.5 + 0.5, 1.9) : flats ? vec2(pitch.x - 0.2, 2.16) : kind < 1.5 ? vec2(pitch.x - 0.09, 2.42) : vec2(pitch.x - 0.38, 2.12);
+				bool inside = all(greaterThan(spot, low)) && all(lessThan(spot, high)) && wall.y < (blind ? vSize.y - 6.0 : floor((vSize.y - 0.4) / 2.5) * 2.5);
+				float pick = hash(cell + seed * 91.0 + (side ? 31.0 : 0.0));
+				float shut = hash(cell + seed * 17.0 + (side ? 7.0 : 0.0));
+				// 같은 층은 함께 켜지는 일이 많다. 사무 빌딩은 더 그렇다.
+				pick = mix(pick, hash(vec2(cell.y, seed * 53.0)), flats ? 0.2 : 0.5);
+				float hue = fract(seed * 7.3 + step(0.8, fract(pick * 37.0)) * 0.4);
 				vec3 lamp = hue < 0.45 ? uLit : hue < 0.72 ? uRim : mix(uLit, vec3(0.30, 0.95, 1.0), 0.8);
-				if (max(thin.x, thin.y) > 0.5) {
+				bool on = pick < uWindows;
+				bool rail = kind < 0.5 && !side && fract(vTower.z) < 0.25 && spot.y > 0.12 && spot.y < 0.95;
+				if (coarse > 0.45) {
 					// 너무 멀어 창이 한 픽셀보다 작으면 망점으로 뭉갠다.
-					base = mix(base, lamp, step(grain, uWindows * 0.5));
-				} else if (frame > 0.5) {
-					bool on = pick < uWindows;
+					base = mix(base, lamp, step(grain, uWindows * (blind ? 0.12 : 0.5)));
+				} else if (rail && wall.y < vSize.y - 1.0) {
+					base = spot.y > 0.84 ? base * 1.2 : base * 0.72;
+				} else if (inside) {
+					// 시선이 벽 안으로 1만큼 들어갈 때 옆과 위로 움직이는 거리. 이 값으로 창틀의 두께와 방 안쪽을 그린다.
+					vec2 slope = -vec2(side ? toEye.z : toEye.x, toEye.y) / max(dot(toEye, normal), 0.14);
+					vec2 pane = spot + slope * (flats ? 0.3 : kind < 1.5 ? 0.12 : 0.26);
+					vec2 room = high - low, part = pane - low;
 					base = on ? lamp : uShade * 0.6;
 					glow = on ? 1.0 : 0.6;
+					if (coarse < 0.045) mark = 0.5;
+					if (coarse < 0.12) {
+						float leaf = room.x / (flats ? 4.0 : kind < 1.5 ? 1.0 : 2.0);
+						float sash = min(abs(part.x - leaf * floor(part.x / leaf + 0.5)), min(part.y, room.y - part.y));
+						if (any(lessThan(part, vec2(0.0))) || any(greaterThan(part, room))) {
+							// 창틀 안쪽 벽.
+							base = part.y > room.y ? uShade * 0.8 : mix(uShade, paint(seed, kind), 0.45);
+							glow = 0.85;
+							mark = 0.25;
+						} else if (sash < 0.045 || (flats && abs(part.y - 1.45) < 0.03)) {
+							base = mix(uShade, paint(seed, kind), 0.7);
+							glow = 0.5;
+						} else if (on) {
+							// 방. 시선이 옆벽, 천장과 바닥, 안쪽 벽 가운데 어디에 먼저 닿는지 잰다.
+							vec2 reach = vec2(slope.x > 0.0 ? room.x - part.x : part.x, slope.y > 0.0 ? room.y - part.y : part.y) / max(abs(slope), vec2(0.001));
+							float met = min(min(reach.x, reach.y), 2.6);
+							vec2 back = part + slope * met;
+							base = met > 2.59 ? lamp : reach.x < reach.y ? lamp * 0.72 : slope.y > 0.0 ? lamp * 0.86 : lamp * 0.5;
+							if (met > 2.59 && back.y < 0.62 && fract(back.x * 0.5 + shut) < 0.55) base = lamp * 0.42;
+							if (met > 2.59 && back.y > 1.0 && back.y < 1.5 && fract(back.x * 0.7 + shut * 3.0) < 0.3) base = mix(lamp, uShade, 0.45);
+							// 창가에 선 사람과 한쪽으로 걷은 커튼.
+							vec2 body = part + slope * 0.9 - vec2(room.x * (0.25 + shut * 2.2), 0.0);
+							if (shut < 0.2 && (length((body - vec2(0.0, 1.38)) * vec2(1.0, 0.85)) < 0.17 || (abs(body.x) < 0.27 - 0.05 * body.y && body.y < 1.2))) base = uShade * 0.5;
+							if (shut > 0.5 && part.x < room.x * (shut - 0.32)) base = mix(lamp, uRim, 0.25) * (0.66 + 0.2 * step(0.5, fract(part.x * 3.0)));
+						} else if (abs(fract((part.x + part.y * 0.7) * 0.28 + shut + slope.x * 0.12) - 0.5) < 0.09) {
+							base = mix(uShade, uSkyLow, 0.5);
+						}
+					}
+				} else if (coarse < 0.2) {
+					// 층 사이의 띠, 옆면에 칠한 줄, 가까이서만 보이는 타일 줄눈.
+					if (spot.y < 0.12) base = mix(base, vec3(0.96, 0.92, 0.88), 0.35);
+					else if (blind && (wall.x < breadth * 0.18 || wall.x > breadth * 0.94)) base = mix(base, uRim, 0.55);
+					else if (kind > 1.5 && !flats && coarse < 0.012 && min(fract(wall.y * 3.2), fract(wall.x * 1.6 + 0.5 * floor(mod(wall.y * 3.2, 2.0)))) < 0.07) base *= 0.7;
 				}
 			}
 		#endif
@@ -210,6 +334,10 @@ const FRAGMENT = `
 			color = mix(color, color * 0.62, hatch * step(light, 0.3) * (1.0 - glow) * (1.0 - smoothstep(50.0, 110.0, away)));
 			// 거리의 네온이 벽을 타고 올라온다.
 			float neon = exp(-max(vWorld.y + 24.0, 0.0) / 8.0) * step(0.02, uWindows) * step(0.04, uGrow);
+			#ifndef RISING
+				// 차와 사람, 나무는 제 색이 남아야 무엇인지 읽힌다.
+				neon *= 0.42;
+			#endif
 			if (normal.y > 0.97) {
 				// 젖은 길바닥에 간판 빛이 길게 비친다.
 				float lane = hash(vec2(floor(vWorld.x * 1.3), floor(vWorld.z * 0.07)));
@@ -228,7 +356,7 @@ const FRAGMENT = `
 		#endif
 		vec3 seen = normalize(mat3(viewMatrix) * normal);
 		outColor = vec4(color, 1.0);
-		outInfo = vec4(seen.xy * 0.5 + 0.5, uId, -vView.z);
+		outInfo = vec4(seen.xy * 0.5 + 0.5, uId + mark, -vView.z);
 	}
 `;
 
@@ -240,8 +368,8 @@ interface InkOptions {
 	/** 하이라이트가 제 색을 덮는 정도. 머리카락과 털은 낮춰야 검게 남는다. */
 	gloss?: number;
 	map?: Texture;
-	/** TOWER는 창이 난 건물, SKY는 하늘, PIECES는 그림을 나눠 가진 조각. */
-	kind?: 'TOWER' | 'SKY' | 'PIECES';
+	/** TOWER는 창이 난 건물, TRIM은 건물에 붙어 함께 솟는 상자, SKY는 하늘, PIECES는 그림을 나눠 가진 조각. */
+	kind?: 'TOWER' | 'TRIM' | 'SKY' | 'PIECES';
 }
 
 /** 잉크 재질. 재질마다 번호가 달라 서로 맞닿은 곳에 외곽선이 생긴다. */
@@ -251,7 +379,11 @@ export const ink = (color: string, { glow = 0, gloss = 0.72, map, kind }: InkOpt
 	return new ShaderMaterial({
 		glslVersion: GLSL3,
 		side: DoubleSide,
-		defines: { ...(map ? { PICTURE: '' } : {}), ...(kind ? { [kind]: '' } : {}) },
+		defines: {
+			...(map ? { PICTURE: '' } : {}),
+			...(kind ? { [kind]: '' } : {}),
+			...(kind === 'TOWER' || kind === 'TRIM' ? { RISING: '' } : {}),
+		},
 		uniforms: {
 			...shared,
 			uBase: { value: raw(color) },
@@ -361,6 +493,17 @@ const COMPOSITE = `
 		vec3 halo = 0.25 * (texture(uColor, core + vec2(hop.x, 0.0)).rgb + texture(uColor, core - vec2(hop.x, 0.0)).rgb + texture(uColor, core + vec2(0.0, hop.y)).rgb + texture(uColor, core - vec2(0.0, hop.y)).rgb);
 		float shine = clamp((dot(halo, vec3(0.34, 0.46, 0.2)) - 0.4) * 1.3, 0.0, 0.44);
 		color = mix(color, min(halo * 1.3, 1.0), step(length(fract(turned) - 0.5), shine) * 0.5 * smoothstep(24.0, 80.0, here.w));
+		// 두 면이 맞닿은 틈은 빛이 덜 든다. 양옆보다 움푹한 만큼 망점으로 눌러 찍는다. 1/깊이로 재면 기운 평면은 걸리지 않는다.
+		float crease = 0.0;
+		for (int i = 0; i < 8; i++) {
+			float angle = float(i) * 0.785 + 0.3;
+			vec2 arm = vec2(cos(angle), sin(angle)) * uLine * (i < 4 ? 5.0 : 11.0) * px;
+			float one = here.w / max(texture(uInfo, page + arm).w, 0.05) - 1.0;
+			float two = here.w / max(texture(uInfo, page - arm).w, 0.05) - 1.0;
+			if (max(abs(one), abs(two)) < 0.2) crease += clamp((one + two) * (i < 4 ? 16.0 : 8.0), 0.0, 1.0);
+		}
+		crease = min(crease * 0.32, 0.85) * (1.0 - smoothstep(50.0, 120.0, here.w));
+		color *= mix(vec3(1.0), vec3(0.4, 0.32, 0.6), step(length(fract(mat2(0.8, -0.6, 0.6, 0.8) * gl_FragCoord.xy / (uLine * 2.6)) - 0.5) * 1.41, crease));
 		// 가까운 것은 굵게, 먼 것은 가늘게.
 		float weight = uLine * mix(1.5, 0.55, clamp(here.w / 14.0, 0.0, 1.0)) * (0.65 + 0.7 * noise(page * 18.0));
 		float edge = 0.0;
@@ -391,8 +534,8 @@ const COMPOSITE = `
 		// 속도선. 칸 한가운데로 빨려 든다.
 		vec2 ray = (page - middle) * vec2(aspect, 1.0);
 		float spoke = floor(atan(ray.y, ray.x) * 34.0);
-		float reach = 0.78 - uRush * 0.5 + hash(vec2(spoke, floor(uTime * 14.0))) * 0.34;
-		float streak = step(reach, length(ray)) * step(0.45, hash(vec2(spoke, 3.0 + floor(uTime * 14.0)))) * step(0.01, uRush);
+		float reach = 0.78 - uRush * 0.5 + hash(vec2(spoke, floor(uTime * 4.0))) * 0.34;
+		float streak = step(reach, length(ray)) * step(0.45, hash(vec2(spoke, 3.0 + floor(uTime * 4.0)))) * step(0.01, uRush);
 		color = mix(color, spoke - 2.0 * floor(spoke / 2.0) < 0.5 ? vec3(0.03, 0.025, 0.07) : vec3(1.0, 0.97, 0.88), streak);
 		color = mix(color, vec3(1.0, 0.96, 0.82), uFlash);
 		color = mix(color, vec3(0.03, 0.025, 0.07), border);
@@ -403,6 +546,10 @@ const COMPOSITE = `
 		outColor = vec4(color * uFade, 1.0);
 	}
 `;
+
+/** 그림자 그림의 한 변(픽셀)과, 바깥에서 그림자를 재는 반경. */
+const SHADOW = 2048;
+const REACH = 62;
 
 /** 칸마다 장면을 찍어 한 장에 모은 뒤 인쇄한다. */
 export const createPress = (renderer: WebGLRenderer) => {
@@ -438,6 +585,13 @@ export const createPress = (renderer: WebGLRenderer) => {
 	const page = new Scene();
 	const flat = new OrthographicCamera();
 	const slant = new Matrix4();
+	const shade = new WebGLRenderTarget(SHADOW, SHADOW, { depthTexture: new DepthTexture(SHADOW, SHADOW) });
+	/** 방의 주광은 모니터, 바깥의 주광은 해와 달이다. */
+	const lamp = new PerspectiveCamera(140, 1, 0.04, 6);
+	const sun = new OrthographicCamera(-REACH, REACH, REACH, -REACH, 1, 420);
+	const middle = new Vector3();
+	let cast = '';
+	const way = new Vector3();
 
 	sheet.frustumCulled = false;
 	page.add(sheet);
@@ -445,11 +599,53 @@ export const createPress = (renderer: WebGLRenderer) => {
 
 	return {
 		begin: () => {
+			cast = '';
 			target.scissorTest = false;
 			target.viewport.set(0, 0, target.width, target.height);
 			renderer.setRenderTarget(target);
 			renderer.clear();
 			uniforms.uCount.value = 0;
+		},
+		/** 주광의 자리에서 장면을 한 번 찍어 둔다. 바깥은 넓어서 카메라 앞쪽만 잰다. */
+		cast: (scene: Scene, camera: PerspectiveCamera, isInside: boolean) => {
+			const eye = isInside ? lamp : sun;
+			const key = shared.uKey.value;
+			const place = isInside ? key.toArray().join() : '';
+
+			// 같은 방을 여러 칸에 나눠 찍을 때는 그림자를 한 번만 찍는다.
+			if (place && place === cast) {
+				return;
+			}
+
+			cast = place;
+
+			if (isInside) {
+				lamp.position.copy(key);
+				lamp.lookAt(key.x, key.y - 0.36, key.z + 1);
+			} else {
+				camera.updateMatrixWorld();
+				camera.getWorldDirection(way);
+				middle.copy(camera.position).addScaledVector(way, REACH * 0.75);
+				// 방향은 반올림하기 전 자리에서 잰다. 카메라가 움직일 때 그림자가 튀지 않는다.
+				way.copy(key).sub(middle).normalize();
+				sun.position.copy(middle.round()).addScaledVector(way, 200);
+				sun.lookAt(middle);
+			}
+
+			shared.uShadow.value = null;
+			shared.uCast.value = 1;
+			renderer.setRenderTarget(shade);
+			renderer.clear();
+			renderer.render(scene, eye);
+			shared.uCast.value = 0;
+			shared.uShadow.value = shade.depthTexture;
+			shared.uShadowView.value.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse);
+			shared.uShadowLift.value = isInside ? 0.006 : 0.16;
+			shared.uShadowLeft.value = isInside ? 0.2 : 0.62;
+		},
+		/** 그림자를 끈다. 해상도를 다 낮춰도 느린 기기에서 쓴다. */
+		plain: () => {
+			shared.uShadowLeft.value = 1;
 		},
 		/** 한 칸을 찍는다. 선이 기운 만큼 카메라를 반대로 눕혀 그림은 똑바로 보이게 한다. */
 		panel: (scene: Scene, camera: PerspectiveCamera, frame: Frame, skew: number) => {
@@ -499,6 +695,8 @@ export const createPress = (renderer: WebGLRenderer) => {
 		},
 		dispose: () => {
 			target.dispose();
+			shade.depthTexture?.dispose();
+			shade.dispose();
 			material.dispose();
 			sheet.geometry.dispose();
 		},

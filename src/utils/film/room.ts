@@ -1,29 +1,30 @@
 import {
 	BoxGeometry,
+	CatmullRomCurve3,
 	CylinderGeometry,
 	Group,
-	InstancedMesh,
 	Mesh,
-	Object3D,
 	PlaneGeometry,
-	TorusGeometry,
+	TubeGeometry,
+	Vector3,
 } from 'three';
 import type { ShaderMaterial } from 'three';
 import { FILM } from '@/constants/film';
+import { actAt } from '@/utils/film/acting';
 import { buildCoder } from '@/utils/film/coder';
 import { crop, ink } from '@/utils/film/ink';
+import { buildKeyboard } from '@/utils/film/keyboard';
 import { buildKitty } from '@/utils/film/kitty';
 import { chance, clamp01, mix, pulse, ramp, smooth, track } from '@/utils/film/math';
 import { editor } from '@/utils/film/prints';
 import { buildRoomProps } from '@/utils/film/roomProps';
+import { fuse, slab, turned } from '@/utils/film/shapes';
 import { codeSheet, facing, lettering, noticeSheet } from '@/utils/film/sheets';
-import { blinkAt, displayAt, furyAt, impactAt, raiseAt, SELF_AT, timingAt } from '@/utils/film/story';
+import { blinkAt, displayAt, furyAt, raiseAt, SELF_AT, timingAt } from '@/utils/film/story';
 
 /** 청년의 방. 단위는 미터, 책상 윗면은 y 0.745, 창은 -z 쪽 벽에 있다. */
 
 const DESK = 0.745;
-const COLUMNS = 14;
-const ROWS = 5;
 
 /** 가운데(x, y, z)와 크기(너비, 높이, 깊이). */
 type Box = readonly [number, number, number, number, number, number];
@@ -57,18 +58,92 @@ const NOISES: readonly (readonly [string, number, number, number, number, number
 	['탁', FILM.restartAt, FILM.restartAt + 0.45, 0.02, 0.9, -0.46, 0.07, -0.1],
 ];
 
+/** 바퀴 다섯 개 달린 사무용 의자. 첫 장면에서 등받이가 앞에 크게 보인다. */
+const buildChair = (frame: ShaderMaterial, trim: ShaderMaterial) => {
+	const root = new Group();
+	const cloth = ink('#33258a');
+	const legs = Array.from({ length: 5 }, (_, index) =>
+		fuse(
+			slab(0.05, 0.035, 0.3, 0.012).rotateX(0.12).translate(0, 0.085, 0.15),
+			new CylinderGeometry(0.03, 0.03, 0.045, 18).rotateZ(Math.PI / 2).translate(0, 0.03, 0.29),
+		).rotateY((index / 5) * Math.PI * 2),
+	);
+
+	root.add(
+		new Mesh(
+			fuse(
+				...legs,
+				new CylinderGeometry(0.024, 0.032, 0.3, 18).translate(0, 0.22, 0),
+				slab(0.24, 0.035, 0.24).translate(0, 0.36, 0),
+				// 등받이를 잡는 척추와 팔걸이 기둥.
+				slab(0.07, 0.42, 0.035).translate(0, 0.52, 0.262),
+				...[-1, 1].flatMap((side) => [
+					slab(0.035, 0.21, 0.06).translate(side * 0.265, 0.47, 0.12),
+					slab(0.14, 0.03, 0.05).translate(side * 0.2, 0.375, 0.12),
+				]),
+			),
+			frame,
+		),
+		new Mesh(slab(0.48, 0.085, 0.46, 0.035).translate(0, 0.415, 0.05), cloth),
+		// 허리와 어깨에서 두 쪽으로 나뉜 등받이.
+		new Mesh(slab(0.43, 0.2, 0.06, 0.028).translate(0, 0.6, 0.225), cloth),
+		new Mesh(slab(0.47, 0.2, 0.06, 0.028).translate(0, 0.815, 0.232), cloth),
+		new Mesh(slab(0.3, 0.014, 0.07, 0.006).translate(0, 0.708, 0.23), trim),
+		new Mesh(
+			fuse(...[-1, 1].map((side) => slab(0.065, 0.028, 0.25, 0.012).translate(side * 0.268, 0.585, 0.09))),
+			frame,
+		),
+	);
+
+	return root;
+};
+
+/** 머그잔 하나의 모양. 입술과 굽, 손잡이까지 있다. */
+const buildMug = () => ({
+	cup: turned(
+		[
+			[0, -0.046],
+			[0.031, -0.046],
+			[0.033, -0.041],
+			[0.0375, -0.037],
+			[0.041, -0.024],
+			[0.0415, 0.042],
+			[0.0405, 0.046],
+			[0.0375, 0.0465],
+			[0.0362, 0.043],
+			[0.0355, -0.036],
+			[0, -0.038],
+		],
+		36,
+	),
+	grip: new TubeGeometry(
+		new CatmullRomCurve3([
+			new Vector3(0.038, 0.029, 0),
+			new Vector3(0.058, 0.032, 0),
+			new Vector3(0.071, 0.016, 0),
+			new Vector3(0.067, -0.012, 0),
+			new Vector3(0.039, -0.026, 0),
+		]),
+		28,
+		0.0062,
+		10,
+	),
+	coffee: new CylinderGeometry(0.0362, 0.0362, 0.002, 28).translate(0, 0.026, 0),
+	band: new CylinderGeometry(0.0419, 0.0419, 0.012, 36, 1, true).translate(0, -0.012, 0),
+});
+
 export const buildRoom = () => {
 	const root = new Group();
 	const code = codeSheet();
 	const coder = buildCoder(code);
 	const kitty = buildKitty();
 	const props = buildRoomProps();
+	const keyboard = buildKeyboard();
 	const wall = ink('#3a2a78');
 	const wood = ink('#8a4b5e');
 	const dark = ink('#1d1740');
 	const cream = ink('#f4ead6');
 	const pink = ink('#ff2d78', { glow: 1 });
-	const dummy = new Object3D();
 
 	const shell: readonly (readonly [ShaderMaterial, Box])[] = [
 		// 방의 껍데기. 창은 가로 3.4m, 세로 2.1m로 뚫려 있다.
@@ -88,36 +163,41 @@ export const buildRoom = () => {
 		[wood, [0, DESK - 0.02, -0.64, 2, 0.04, 0.86]],
 		[dark, [-0.92, 0.36, -0.64, 0.05, 0.72, 0.8]],
 		[dark, [0.92, 0.36, -0.64, 0.05, 0.72, 0.8]],
+		// 서랍 둘과 손잡이.
+		[dark, [0.68, 0.61, -0.62, 0.4, 0.2, 0.7]],
+		[wood, [0.68, 0.66, -0.262, 0.385, 0.088, 0.016]],
+		[wood, [0.68, 0.563, -0.262, 0.385, 0.088, 0.016]],
+		[cream, [0.68, 0.664, -0.248, 0.12, 0.014, 0.018]],
+		[cream, [0.68, 0.567, -0.248, 0.12, 0.014, 0.018]],
 		[pink, [0, DESK + 0.006, -1.062, 2, 0.012, 0.012]],
-		[dark, [0, 0.62, 0.27, 0.44, 0.5, 0.05]],
-		[dark, [0, 0.4, 0.06, 0.46, 0.07, 0.46]],
-		[dark, [0, 0.2, 0.06, 0.05, 0.4, 0.05]],
-		// 모니터와 자판 몸통.
-		[dark, [0, 1.12, -0.955, 0.9, 0.53, 0.03]],
-		[dark, [0, 0.82, -0.97, 0.05, 0.16, 0.03]],
-		[dark, [0, DESK + 0.008, -0.95, 0.26, 0.014, 0.18]],
-		[dark, [0, DESK + 0.012, -0.53, 0.46, 0.02, 0.165]],
+		// 창턱과 걸레받이.
+		[cream, [0, 0.515, -1.68, 3.5, 0.035, 0.2]],
+		[dark, [0, 0.06, 2.62, 4.9, 0.12, 0.03]],
+		[dark, [2.42, 0.06, 0.4, 0.03, 0.12, 4.5]],
+		[dark, [-2.42, 0.06, 0.4, 0.03, 0.12, 4.5]],
 		// 선반.
 		[wood, [1.95, 1.5, -0.6, 0.5, 0.03, 1.4]],
 		[wood, [1.95, 1.95, -0.6, 0.5, 0.03, 1.4]],
+		...[1.44, 1.89].flatMap((lift): (readonly [ShaderMaterial, Box])[] =>
+			[-1.1, -0.1].map((depth) => [dark, [2.12, lift, depth, 0.5, 0.09, 0.02]]),
+		),
 	];
 
-	root.add(...shell.map(([material, shape]) => box(material, shape)));
-
-	for (let i = 0; i < 18; i += 1) {
-		const tall = 0.2 + chance(i) * 0.14;
-		const spine = box([pink, cream, wood, dark][i % 4] ?? cream, [
-			1.86,
-			(i < 9 ? 1.515 : 1.965) + tall / 2,
-			-1.2 + (i % 9) * 0.085,
-			0.2,
-			tall,
-			0.03 + chance(i + 40) * 0.035,
-		]);
-
-		spine.rotation.x = i % 9 === 8 ? 0.28 : 0;
-		root.add(spine);
-	}
+	root.add(
+		...shell.map(([material, shape]) => box(material, shape)),
+		buildChair(dark, pink),
+		// 모니터. 얇은 테두리와 턱, 불룩한 뒤판, 목과 받침.
+		new Mesh(
+			fuse(
+				slab(0.9, 0.54, 0.028, 0.01).translate(0, 1.115, -0.957),
+				slab(0.42, 0.28, 0.05, 0.022).translate(0, 1.1, -0.985),
+				slab(0.062, 0.26, 0.022, 0.008).translate(0, 0.875, -1.0),
+				turned([[0, 0], [0.128, 0], [0.132, 0.005], [0.126, 0.012], [0.03, 0.016], [0, 0.016]], 44).translate(0, DESK, -0.965), // prettier-ignore
+			),
+			dark,
+		),
+		new Mesh(slab(0.026, 0.006, 0.004, 0.0015).translate(0.4, 0.862, -0.942), pink),
+	);
 
 	// 화면. 코드, 빈 결과, 오류를 같은 자리에 두고 하나만 보인다.
 	const pane = new PlaneGeometry(0.86, 0.484);
@@ -141,32 +221,34 @@ export const buildRoom = () => {
 	Object.values(screens).forEach((screen) => screen.position.set(0, 1.12, -0.938));
 	caret.position.set(0.28, 1.085, -0.934);
 	secondPane.position.z = 0.015;
-	second.add(box(dark, [0, 0, 0, 0.33, 0.56, 0.025]), box(dark, [0, -0.32, -0.02, 0.04, 0.12, 0.02]), secondPane);
+	second.add(
+		new Mesh(
+			fuse(
+				slab(0.33, 0.56, 0.026, 0.009),
+				slab(0.045, 0.14, 0.022, 0.008).translate(0, -0.31, -0.02),
+				slab(0.2, 0.014, 0.15, 0.005).translate(0, -0.368, 0),
+			),
+			dark,
+		),
+		secondPane,
+	);
 	second.position.set(0.7, 1.12, -0.88);
 	second.rotation.y = -0.42;
 	root.add(...Object.values(screens), second, caret);
 
-	// 자판. 엔터 하나만 분홍이다.
-	const keys = new InstancedMesh(new BoxGeometry(0.0265, 0.013, 0.0265), cream, COLUMNS * ROWS);
-	const enter = new Mesh(new BoxGeometry(0.045, 0.015, 0.0265), pink);
-
-	enter.position.set(0.195, DESK + 0.027, -0.515);
-	keys.frustumCulled = false;
-	root.add(keys, enter);
-
 	const tints = ['#ff5a3c', '#f4ead6', '#00aaff', '#ffd23f'].map((color) => ink(color, { glow: 0.5 }));
 	const inner = ink('#4a1f2e');
-	const cup = new CylinderGeometry(0.041, 0.037, 0.092, 24, 1, true);
-	const base = new CylinderGeometry(0.037, 0.037, 0.06, 24);
-	const grip = new TorusGeometry(0.026, 0.0065, 8, 20, Math.PI);
+	const { cup, grip, coffee, band } = buildMug();
 	const mugs = MUGS.map(([at, left, lift, depth, size], index) => {
 		const mug = new Group();
 		const tint = tints[index % tints.length] ?? cream;
-		const handle = new Mesh(grip, tint);
 
-		handle.position.x = 0.04;
-		handle.rotation.z = -Math.PI / 2;
-		mug.add(new Mesh(cup, tint), handle, new Mesh(base, inner));
+		mug.add(new Mesh(cup, tint), new Mesh(grip, tint), new Mesh(coffee, inner));
+
+		if (index % 2 === 0) {
+			mug.add(new Mesh(band, index % 4 ? dark : cream));
+		}
+
 		mug.rotation.y = chance(index + 5) * 3 - 0.8;
 		mug.scale.setScalar(size);
 		root.add(mug);
@@ -189,28 +271,8 @@ export const buildRoom = () => {
 	kitty.root.position.set(-0.62, DESK, -0.72);
 	kitty.root.rotation.y = 0.5;
 	screens.code.add(editor());
-	root.add(coder.root, kitty.root, props.root);
-
-	const type = (time: number, fury: number, self: number) => {
-		const beat = Math.floor(time * 12);
-
-		// 손이 쉬지 않는 동안 자판이 춤춘다. 혼자 칠 때는 더 깊게 눌린다.
-		for (let i = 0; i < COLUMNS * ROWS; i += 1) {
-			const hit = chance(beat * 3 + i * 17) < 0.14 * Math.max(fury, self * 1.8) ? 0.006 + self * 0.003 : 0;
-			const row = Math.floor(i / COLUMNS);
-
-			dummy.position.set(
-				-0.205 + (i % COLUMNS) * 0.0285,
-				DESK + 0.028 + (ROWS - row) * 0.0012 - hit,
-				-0.588 + row * 0.029,
-			);
-			dummy.updateMatrix();
-			keys.setMatrixAt(i, dummy.matrix);
-		}
-
-		keys.instanceMatrix.needsUpdate = true;
-		enter.position.y = DESK + 0.029 - impactAt(time) * 0.008;
-	};
+	keyboard.root.position.set(0, DESK, -0.562);
+	root.add(coder.root, kitty.root, props.root, keyboard.root);
 
 	const stack = (time: number) => {
 		const sway = Math.sin(time * 5) * 0.012 * ramp(time, timingAt(2) + 1, 1);
@@ -268,12 +330,7 @@ export const buildRoom = () => {
 		const display = displayAt(time);
 		const flow = (time * 0.11 * (1 + self * 2)) % 1;
 
-		coder.pose(
-			time,
-			fury,
-			smooth(ramp(time, FILM.closeAt, 1.2)) * (1 - smooth(ramp(time, FILM.extraAt, 0.6))),
-			raiseAt(time),
-		);
+		coder.pose(time, fury, raiseAt(time), actAt(time));
 		coder.shine(display === 'off' ? 0.12 : 1, flow);
 		Object.entries(screens).forEach(([name, mesh]) => {
 			mesh.visible = name === display;
@@ -286,7 +343,7 @@ export const buildRoom = () => {
 
 		caret.visible = display === 'void' ? blinkAt(time) : display === 'off' && waited > 0 && waited % 0.9 < 0.62;
 		caret.position.x = display === 'off' ? -0.36 : 0.28;
-		type(time, fury, self);
+		keyboard.press(time, fury, self);
 		stack(time);
 		shout(time, fury);
 		watch(time);

@@ -2,9 +2,11 @@ import {
 	BoxGeometry,
 	ConeGeometry,
 	CylinderGeometry,
+	ExtrudeGeometry,
 	Group,
 	LatheGeometry,
 	Mesh,
+	Shape,
 	SphereGeometry,
 	TorusGeometry,
 	Vector2,
@@ -13,6 +15,7 @@ import type { Object3D } from 'three';
 import { ink } from '@/utils/film/ink';
 import { buildKitty } from '@/utils/film/kitty';
 import { backOut, chance, pulse, ramp, TAU } from '@/utils/film/math';
+import { fuse, slab, turned } from '@/utils/film/shapes';
 import { facing, lettering } from '@/utils/film/sheets';
 import { EXTRA_POP, EXTRA_STEP, extraAt, LOT, STREET } from '@/utils/film/story';
 
@@ -32,6 +35,7 @@ const buildRocket = (): Extra => {
 	const ship = new Group();
 	const cream = ink('#f4ead6');
 	const pink = ink('#ff2d78');
+	const dark = ink('#33258a');
 	const fire = ink('#ffe14d', { glow: 1 });
 	const hull = [
 		[0, 18],
@@ -55,12 +59,40 @@ const buildRocket = (): Extra => {
 	glass.scale.z = 0.5;
 	flame.position.y = -0.6;
 	ship.add(new Mesh(new LatheGeometry(hull, 40), cream), nose, port, glass, flame);
+	// 뒤로 휘어 바닥을 짚는 날개.
+	const blade = new Shape();
+
+	blade.moveTo(1.7, 6.6);
+	blade.quadraticCurveTo(3.6, 5.6, 4.6, 0.2);
+	blade.lineTo(3.7, 0.2);
+	blade.quadraticCurveTo(3.1, 2.4, 1.5, 2.8);
+
+	const wing = new ExtrudeGeometry(blade, { depth: 0.36, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 2 }).translate(0, 0, -0.18); // prettier-ignore
+
+	ship.add(
+		// 동체 이음 띠와 창 둘레의 볼트.
+		new Mesh(
+			fuse(
+				new TorusGeometry(2.03, 0.11, 8, 48).rotateX(Math.PI / 2).translate(0, 13.4, 0),
+				new TorusGeometry(2.56, 0.1, 8, 48).rotateX(Math.PI / 2).translate(0, 7.6, 0),
+				new TorusGeometry(2.42, 0.1, 8, 48).rotateX(Math.PI / 2).translate(0, 5.4, 0),
+				...Array.from(
+					{ length: 8 },
+					(_, index) =>
+					new SphereGeometry(0.13, 8, 6).translate(Math.cos((index / 8) * TAU) * 1.62, 10.6 + Math.sin((index / 8) * TAU) * 1.62, 2.42), // prettier-ignore
+				),
+			),
+			dark,
+		),
+		new Mesh(turned([[2.53, 5.7], [2.57, 6.5], [2.58, 7.3]], 48), pink), // prettier-ignore
+		// 엔진 종.
+		new Mesh(turned([[0.9, 2.7], [0.75, 2.2], [1.1, 1.3], [1.6, 0.7], [1.45, 0.7], [0.9, 1.4]], 32), dark), // prettier-ignore
+		new Mesh(fuse(new CylinderGeometry(0.05, 0.09, 2, 8).translate(0, 19.6, 0), new SphereGeometry(0.2, 12, 10).translate(0, 20.6, 0)), dark), // prettier-ignore
+	);
 	[0, 1, 2, 3].forEach((index) => {
-		const fin = new Mesh(new BoxGeometry(2.6, 4, 0.4), pink);
+		const fin = new Mesh(wing, pink);
 		const arm = new Group();
 
-		fin.position.set(2.9, 3, 0);
-		fin.rotation.z = -0.35;
 		arm.rotation.y = (index * TAU) / 4 + TAU / 8;
 		arm.add(fin);
 		ship.add(arm);
@@ -120,16 +152,66 @@ const buildWheel = (): Extra => {
 		wheel.add(rim);
 	});
 
+	// 두 테를 잇는 살과 가운데 축, 테를 따라 켜진 전구.
+	wheel.add(
+		new Mesh(
+			fuse(
+				...[-0.9, 0.9].map((depth) => new TorusGeometry(radius * 0.62, 0.11, 8, 60).translate(0, 0, depth)),
+				...Array.from({ length: 20 }, (_, index) => {
+					const angle = (index / 20) * TAU;
+
+					return new BoxGeometry(0.16, 0.16, 1.8).translate(
+						Math.cos(angle) * radius,
+						Math.sin(angle) * radius,
+						0,
+					);
+				}),
+			),
+			cream,
+		),
+		new Mesh(
+			fuse(
+				new CylinderGeometry(1.15, 1.15, 0.5, 28).rotateX(Math.PI / 2).translate(0, 0, 1.15),
+				new CylinderGeometry(0.42, 0.42, 4.2, 20).rotateX(Math.PI / 2),
+			),
+			blue,
+		),
+		new Mesh(
+			fuse(
+				...Array.from({ length: 30 }, (_, index) => {
+					const angle = (index / 30) * TAU;
+
+					return new SphereGeometry(0.2, 10, 8).translate(
+						Math.cos(angle) * radius,
+						Math.sin(angle) * radius,
+						1.2,
+					);
+				}),
+			),
+			ink('#ffe14d', { glow: 1 }),
+		),
+	);
+
+	const roofShape = new ConeGeometry(1.3, 0.8, 18).translate(0, -0.42, 0);
+	const tub = turned([[0, -2.5], [0.7, -2.46], [0.98, -2.2], [1.02, -1.55], [0.94, -1.55], [0.9, -2.1], [0, -2.2]], 24); // prettier-ignore
+	const posts = fuse(
+		...[0, 1, 2, 3, 4, 5].map(
+			(index) =>
+			new CylinderGeometry(0.05, 0.05, 1, 6).translate(Math.cos((index / 6) * TAU) * 0.94, -1.2, Math.sin((index / 6) * TAU) * 0.94), // prettier-ignore
+		),
+		new TorusGeometry(0.98, 0.07, 6, 24).rotateX(Math.PI / 2).translate(0, -1.55, 0),
+		new CylinderGeometry(0.07, 0.07, 0.6, 8).translate(0, -0.1, 0),
+	);
+	const shell = fuse(tub, roofShape);
 	const cabins = Array.from({ length: 10 }, (_, index) => {
 		const angle = (index / 10) * TAU;
 		const spoke = new Mesh(new CylinderGeometry(0.12, 0.12, radius, 8), cream);
 		const cabin = new Group();
-		const roof = new Mesh(new ConeGeometry(1.35, 0.9, 4).rotateY(Math.PI / 4), cream);
+		const tint = tints[index % tints.length];
 
 		spoke.position.set((Math.cos(angle) * radius) / 2, (Math.sin(angle) * radius) / 2, 0);
 		spoke.rotation.z = angle - Math.PI / 2;
-		roof.position.y = -0.3;
-		cabin.add(new Mesh(new BoxGeometry(1.7, 1.5, 1.6).translate(0, -1.4, 0), tints[index % tints.length]), roof);
+		cabin.add(new Mesh(shell, tint), new Mesh(posts, cream));
 		cabin.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius, 0);
 		wheel.add(spoke, cabin);
 
@@ -146,7 +228,25 @@ const buildWheel = (): Extra => {
 		});
 	});
 	noise.position.set(-7.5, 10, 8);
-	root.add(wheel, new Mesh(new BoxGeometry(14, 0.8, 6).translate(0, 0.4, 0), blue), noise);
+	// 승강장, 계단, 매표소.
+	const booth = new Mesh(slab(2, 2.6, 1.8, 0.12).translate(4.9, 2.1, 1.6), cream);
+	const canopy = new Mesh(new ConeGeometry(1.8, 1.1, 4).rotateY(Math.PI / 4).translate(4.9, 3.95, 1.6), tints[0]);
+
+	root.add(
+		wheel,
+		new Mesh(
+			fuse(
+				slab(14, 0.8, 6, 0.12).translate(0, 0.4, 0),
+				slab(5, 0.5, 1.2, 0.08).translate(0, 0.25, 3.5),
+				slab(9, 0.35, 0.35, 0.08).translate(0, 5, 1.6),
+			),
+			blue,
+		),
+		booth,
+		canopy,
+		new Mesh(new BoxGeometry(1.2, 0.9, 0.1).translate(4.9, 2.3, 2.52), ink('#ffe14d', { glow: 1 })),
+		noise,
+	);
 
 	const pose = (phase: number) => {
 		const turn = -phase * 1.1;
@@ -196,27 +296,64 @@ const buildLot = () => {
 	const cream = ink('#f4ead6');
 	const dark = ink('#1d1740');
 	const words = lettering('비어\n있음', 2.7, '#0b0820', '#f4ead6');
-	const bar = (wide: number, tall: number, left: number, lift: number, turn = 0) => {
-		const beam = new Mesh(new BoxGeometry(wide, tall, 0.4), yellow);
+	const bar = (wide: number, tall: number, left: number, lift: number, depth = 0, turn = 0) =>
+		new BoxGeometry(wide, tall, 0.3).rotateZ(turn).translate(left, lift, depth);
+	/** 앞뒤 두 면을 지그재그로 잇는 살. 옆면에도 같은 살을 세워 속이 빈 네모 기둥으로 보이게 한다. */
+	const lattice = Array.from({ length: 16 }, (_, index) => {
+		const lift = 1.4 + index * 2.05;
+		const turn = index % 2 ? 0.8 : -0.8;
 
-		beam.position.set(left, lift, 0);
-		beam.rotation.z = turn;
+		return [
+			...[-0.9, 0.9].map((depth) => bar(2.5, 0.2, 0, lift, depth, turn)),
+			...[-0.9, 0.9].map((left) => bar(2.5, 0.2, 0, lift, left, turn).rotateY(Math.PI / 2)),
+		];
+	}).flat();
 
-		return beam;
-	};
-
-	// 크레인. 기둥과 팔 사이를 지그재그 살로 채운다.
+	// 크레인. 기둥은 네모, 팔은 세모로 짠다. 조종실과 평형추가 팔 뿌리에 붙는다.
 	crane.position.set(-15, 0, -8);
-	crane.add(bar(0.4, 34, -0.9, 17), bar(0.4, 34, 0.9, 17), jib);
+	crane.add(
+		new Mesh(
+			fuse(
+				...[-0.9, 0.9].flatMap((left) => [-0.9, 0.9].map((depth) => bar(0.36, 34, left, 17, depth))),
+				...lattice,
+				new BoxGeometry(4, 0.7, 4).translate(0, 0.35, 0),
+			),
+			yellow,
+		),
+		jib,
+	);
 	jib.position.y = 34;
-	jib.add(bar(30, 0.4, 8, 0), bar(26, 0.35, 8, 2), bar(0.4, 5, 0, 2.5), hook);
+	jib.add(
+		new Mesh(
+			fuse(
+				...[-0.7, 0.7].map((depth) => bar(30, 0.3, 8, 0, depth)),
+				bar(26, 0.3, 8, 1.9),
+				...Array.from({ length: 16 }, (_, index) => index).flatMap((index) =>
+					[-1, 1].map((side) =>
+						new BoxGeometry(2.4, 0.18, 0.18)
+							.rotateZ(index % 2 ? 0.85 : -0.85)
+							.rotateX(side * 0.36)
+							.translate(-5.6 + index * 1.75, 0.95, side * 0.35),
+					),
+				),
+				// 꼭대기와 팔 끝, 평형추를 잇는 줄.
+				bar(0.4, 5.4, 0, 2.7),
+				bar(17.4, 0.13, 8.4, 3.7, 0, -0.2),
+				bar(7.4, 0.13, -3.4, 3.4, 0, 0.62),
+			),
+			yellow,
+		),
+		new Mesh(
+			fuse(
+				new BoxGeometry(2.6, 2.6, 2).translate(-5.8, -1, 0),
+				new BoxGeometry(1.5, 1.8, 1.5).translate(1.7, -1.1, 1),
+			),
+			dark,
+		),
+		hook,
+	);
 	hook.position.x = 19;
-	hook.add(bar(0.14, 9, 0, -4.5), bar(1.2, 1.2, 0, -9.4, Math.PI / 4));
-
-	for (let i = 0; i < 16; i += 1) {
-		crane.add(bar(2.5, 0.28, 0, 1.4 + i * 2.05, i % 2 ? 0.75 : -0.75));
-		jib.add(bar(2.5, 0.25, -5.6 + i * 1.75, 1, i % 2 ? 0.8 : -0.8));
-	}
+	hook.add(new Mesh(fuse(bar(0.14, 9, 0, -4.5), bar(1.2, 1.2, 0, -9.4, 0, Math.PI / 4)), yellow));
 
 	words.position.set(0, 7, 0.4);
 	board.add(
@@ -227,12 +364,22 @@ const buildLot = () => {
 	);
 	root.add(crane, board, new Mesh(new BoxGeometry(30, 0.4, 22), soil));
 
-	for (let i = 0; i < 11; i += 1) {
-		const post = new Mesh(new BoxGeometry(2.2, 1.5, 0.3), i % 2 ? yellow : dark);
-
-		post.position.set(-13 + i * 2.6, 1.1, 11);
-		root.add(post);
-	}
+	// 공사장 가림막. 판마다 색이 번갈고 뒤에 기둥이 선다.
+	[yellow, dark].forEach((tint, odd) => {
+		root.add(
+			new Mesh(
+				fuse(
+					...Array.from({ length: 11 }, (_, index) => index)
+						.filter((index) => index % 2 !== odd)
+						.flatMap((index) => [
+							new BoxGeometry(2.45, 1.5, 0.16).translate(-13 + index * 2.6, 1.1, 11),
+							new BoxGeometry(0.16, 1.9, 0.16).translate(-14.3 + index * 2.6, 1.1, 10.85),
+						]),
+				),
+				tint,
+			),
+		);
+	});
 
 	const pose = (time: number) => {
 		const phase = extraAt(time)?.phase;
